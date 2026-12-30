@@ -1,0 +1,1328 @@
+/* QUEST LOG 2027 - app.js
+ * Part 1: rules engine and persistence (no DOM).  Part 2: UI. */
+
+/* ================================================================
+ * PART 1 - ENGINE
+ * ================================================================ */
+(() => {
+'use strict';
+const D = window.QDATA, KEY = 'quest2027_rpg_v2', VERSION = 2;
+const { REWARD: R, PENALTY: PEN } = D;
+
+/* ---------- calendar: every date is a YYYY-MM-DD key, compared at UTC noon so DST never shifts a day ---------- */
+const pad = n => String(n).padStart(2, '0');
+const toMs = k => { const [y, m, d] = k.split('-').map(Number); return Date.UTC(y, m - 1, d, 12); };
+const fromMs = ms => { const d = new Date(ms); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
+const addDays = (k, n) => fromMs(toMs(k) + n * 864e5);
+const diffDays = (a, b) => Math.round((toMs(b) - toMs(a)) / 864e5);
+const dow = k => new Date(toMs(k)).getUTCDay();
+const mondayOf = k => addDays(k, -((dow(k) + 6) % 7));
+const isKey = k => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k) && fromMs(toMs(k)) === k;
+/* 4:00 AM grace: before that, it is still yesterday */
+function gameDay(now = new Date()) {
+  const k = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return now.getHours() < 4 ? addDays(k, -1) : k;
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+/* ---------- state ---------- */
+let S = null, memoryOnly = false, emit = () => {};
+const mkDay = d => ({ d, quests: [], learn: {}, saved: false, status: '', xp: 0, dmg: 0, cursed: false, cut: 0, chest: false, sprints: 0, workouts: 0, made: false, recap: null });
+const mkTile = t => ({ type: t.type, short: t.short, title: t.title, icon: t.icon, done: false, count: 0, target: t.target || 1, subs: (t.subs || []).map(x => ({ t: x, d: false })), paid: false });
+function fresh(today) {
+  return {
+    v: VERSION, created: today, lastDay: today,
+    hero: { level: 1, xp: 0, loose: 0, hp: 100, gold: 0, streak: 0, best: 0, saves: 0, free: 2, extra: 0, wards: 0, disc: 0, cursed: false, missRun: 0, soul: null, hollow: null, multBreak: '', life: 0 },
+    cat: { quest: 0, learn: 0, train: 0, bingo: 0, boss: 0, focus: 0, chest: 0 },
+    days: {}, queue: [], templates: D.QUESTS.map(q => ({ ...q, days: q.days.slice() })),
+    schedule: Object.fromEntries(D.CLASSES.map(c => [c.id, [1, 2, 3, 4, 5]])), topics: Object.fromEntries(D.CLASSES.map(c => [c.id, ''])), living: false,
+    bosses: {}, trophies: [], sessions: {}, workoutLog: [], prs: [],
+    bingo: { tiles: D.BINGO.map(mkTile), lines: [], focus: { week: '', ids: [] } },
+    shop: { owned: [], tint: 'amber' }, timer: null,
+    settings: { stakes: 'auto', week: 0, crt: false, reduced: false, muted: false, haptics: true },
+    flags: { intro: false, armed: false, quarter: false }
+  };
+}
+
+/* Everything loaded or imported passes through here, so a bad file can never poison the game. */
+const num = (v, d, lo = 0, hi = 1e9) => (typeof v === 'number' && isFinite(v)) ? Math.min(hi, Math.max(lo, v)) : d;
+const int = (...a) => Math.round(num(...a));
+const str = (v, max = 200, d = '') => typeof v === 'string' ? v.slice(0, max) : d;
+const idOf = v => str(v, 40).replace(/[^\w@-]/g, '') || uid();
+const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+const arr = (v, max = 5000) => Array.isArray(v) ? v.slice(0, max) : [];
+const oneOf = (v, list, d) => list.includes(v) ? v : d;
+const normAward = a => a && typeof a === 'object' ? { xp: int(a.xp, 0), gold: int(a.gold, 0), dmg: int(a.dmg, 0), crit: !!a.crit, boss: str(a.boss, 40), disc: oneOf(a.disc, ['', 'step', 'full'], ''), heal: int(a.heal, 0), banked: !!a.banked } : null;
+const normQuest = q => ({
+  id: idOf(q.id), title: str(q.title, 140, 'Quest'), shrink: str(q.shrink, 140), phase: oneOf(q.phase, D.PHASES.map(p => p.id), 'morning'), tier: oneOf(q.tier, ['S', 'M', 'L'], 'M'),
+  core: q.core ? idOf(q.core) : '', done: !!q.done, shrunk: !!q.shrunk, deferred: !!q.deferred, overdue: !!q.overdue, roll: num(q.roll, Math.random(), 0, 1), award: normAward(q.award)
+});
+function normalize(raw, today) {
+  raw = obj(raw);
+  const s = fresh(today), h = obj(raw.hero), H = s.hero;
+  if (isKey(raw.created)) s.created = raw.created;
+  if (isKey(raw.lastDay)) s.lastDay = raw.lastDay;
+  H.level = int(h.level, 1, 1, 999); H.xp = int(h.xp, 0, 0, need(H.level) - 1); H.loose = int(h.loose, 0); H.hp = int(h.hp, 100, 0, 100); H.gold = int(h.gold, 0);
+  H.streak = int(h.streak, 0); H.best = Math.max(H.streak, int(h.best, 0)); H.saves = int(h.saves, 0); H.free = int(h.free, 2, 0, 2); H.extra = int(h.extra, 0, 0, 4); H.wards = int(h.wards, 0, 0, 9);
+  H.disc = int(h.disc, 0, 0, 2); H.cursed = !!h.cursed; H.missRun = int(h.missRun, 0); H.multBreak = isKey(h.multBreak) ? h.multBreak : ''; H.life = int(h.life, 0);
+  if (h.soul && isKey(h.soul.from)) H.soul = { xp: int(h.soul.xp, 0), from: h.soul.from };
+  if (h.hollow) H.hollow = { trial: int(h.hollow.trial, 0, 0, 1) };
+  if (!H.hollow && H.hp === 0) H.hp = 1;
+  for (const k in s.cat) s.cat[k] = int(obj(raw.cat)[k], 0);
+  for (const [d, r] of Object.entries(obj(raw.days))) {
+    if (!isKey(d) || !r) continue;
+    const day = mkDay(d);
+    day.quests = arr(r.quests, 200).filter(Boolean).map(normQuest);
+    for (const c of D.CLASSES) { const l = obj(obj(r.learn)[c.id]); day.learn[c.id] = { topic: str(l.topic, 160), note: str(l.note, 280), done: !!l.done, living: !!l.living, award: normAward(l.award) }; }
+    day.saved = !!r.saved; day.status = oneOf(r.status, ['', 'saved', 'missed', 'rest', 'ward', 'safe'], ''); day.xp = int(r.xp, 0); day.dmg = int(r.dmg, 0);
+    ['cursed', 'chest', 'made'].forEach(k => { day[k] = !!r[k]; });
+    ['cut', 'sprints', 'workouts'].forEach(k => { day[k] = int(r[k], 0); });
+    if (r.recap) day.recap = { base: int(r.recap.base, 0), mult: num(r.recap.mult, 1, 1, 2), banked: int(r.recap.banked, 0), streak: int(r.recap.streak, 0), quests: int(r.recap.quests, 0), learn: int(r.recap.learn, 0) };
+    s.days[d] = day;
+  }
+  s.queue = arr(raw.queue, 500).filter(q => q && isKey(q.due)).map(q => ({ ...normQuest(q), due: q.due }));
+  if (Array.isArray(raw.templates)) s.templates = raw.templates.slice(0, 60).filter(Boolean).map(t => ({ id: idOf(t.id), title: str(t.title, 140, 'Quest'), shrink: str(t.shrink, 140), phase: oneOf(t.phase, D.PHASES.map(p => p.id), 'morning'), tier: oneOf(t.tier, ['S', 'M', 'L'], 'M'), days: arr(t.days, 7).filter(n => Number.isInteger(n) && n >= 0 && n < 7) }));
+  for (const c of D.CLASSES) { if (Array.isArray(obj(raw.schedule)[c.id])) s.schedule[c.id] = raw.schedule[c.id].filter(n => Number.isInteger(n) && n >= 0 && n < 7).slice(0, 7); s.topics[c.id] = str(obj(raw.topics)[c.id], 160); }
+  s.living = !!raw.living;
+  for (const [id, b] of Object.entries(obj(raw.bosses)).slice(-200)) if (b && isKey(b.start) && isKey(b.end)) s.bosses[idOf(id)] = { id: idOf(id), week: int(b.week, 0, 0, 12), start: b.start, end: b.end, sprite: str(b.sprite, 20).replace(/\W/g, '') || 'slime', name: str(b.name, 40), taunt: str(b.taunt, 120), max: int(b.max, 400, 1), hp: int(b.hp, 400), dead: isKey(b.dead) ? b.dead : '', struck: !!b.struck };
+  s.trophies = arr(raw.trophies, 300).filter(Boolean).map(t => ({ id: idOf(t.id), name: str(t.name, 40), sprite: str(t.sprite, 20).replace(/\W/g, '') || 'slime', day: isKey(t.day) ? t.day : today }));
+  for (const [k, v] of Object.entries(obj(raw.sessions))) if (/^W([1-9]|10)-[ABC]$/.test(k) && v) s.sessions[k] = { sets: Object.fromEntries(Object.keys(D.EXERCISES).map(e => [e, arr(obj(v.sets)[e], 12).map(Boolean)])), done: isKey(v.done) ? v.done : '', times: int(v.times, 0) };
+  s.workoutLog = arr(raw.workoutLog).filter(w => w && isKey(w.d)).map(w => ({ d: w.d, k: str(w.k, 8).replace(/[^\w-]/g, ''), xp: int(w.xp, 0) }));
+  s.prs = arr(raw.prs).filter(p => p && isKey(p.d) && (p.k === 'push' || p.k === 'pull')).map(p => ({ d: p.d, k: p.k, r: int(p.r, 0, 0, 999), pr: !!p.pr, award: normAward(p.award) }));
+  const rb = obj(raw.bingo), rt = arr(rb.tiles, 25);
+  if (rt.length === 25) s.bingo.tiles = rt.map((t, i) => {
+    t = obj(t); const base = s.bingo.tiles[i];
+    if (i === 12) return { ...base, paid: !!t.paid };
+    return { type: oneOf(t.type, ['once', 'count', 'project'], base.type), short: str(t.short, 14, base.short), title: str(t.title, 160, base.title), icon: oneOf(t.icon, D.TILE_ICONS, 'star'), done: !!t.done, count: int(t.count, 0, 0, 9999), target: int(t.target, 1, 1, 9999), subs: arr(t.subs, 20).filter(Boolean).map(x => ({ t: str(x.t, 100), d: !!x.d })), paid: !!t.paid };
+  });
+  s.bingo.lines = arr(rb.lines, 12).filter(n => Number.isInteger(n) && n >= 0 && n < 12);
+  s.bingo.focus = { week: isKey(obj(rb.focus).week) ? rb.focus.week : '', ids: arr(obj(rb.focus).ids, 2).filter(n => Number.isInteger(n) && n >= 0 && n < 25) };
+  s.shop.owned = arr(obj(raw.shop).owned, 9).filter(x => D.SHOP.some(i => i.tint === x));
+  s.shop.tint = s.shop.owned.includes(obj(raw.shop).tint) ? raw.shop.tint : 'amber';
+  const t = obj(raw.timer);
+  if (t.total) s.timer = { total: int(t.total, 1500, 60, 14400), left: int(t.left, 0, 0, 14400), endAt: num(t.endAt, 0, 0, 1e14), running: !!t.running };
+  const st = obj(raw.settings);
+  s.settings = { stakes: oneOf(st.stakes, ['auto', 'safe', 'hard'], 'auto'), week: int(st.week, 0, 0, 11), crt: !!st.crt, reduced: !!st.reduced, muted: !!st.muted, haptics: st.haptics !== false };
+  for (const k in s.flags) s.flags[k] = !!obj(raw.flags)[k];
+  return s;
+}
+
+function save() {
+  if (memoryOnly) return;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { memoryOnly = true; emit('memory'); }
+}
+function load(today) {
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch (e) { memoryOnly = true; }
+  if (raw) {
+    try { S = normalize(JSON.parse(raw), today); return true; } catch (e) {
+      try { localStorage.setItem(KEY + '_corrupt', raw); } catch (e2) { /* storage full: nothing else to do */ }
+    }
+  }
+  S = fresh(today); return false;
+}
+
+/* ---------- derived values ---------- */
+function need(level) { return 100 + (level - 1) * 35; }
+const rank = l => D.RANKS.find(r => l >= r[0])[1];
+const multFor = streak => D.STREAK_TIERS.find(t => streak >= t[0])[1];
+const inQuarter = d => d >= D.QUARTER.start && d <= D.QUARTER.end;
+const hardcore = (d = S.lastDay) => S.settings.stakes === 'hard' || (S.settings.stakes === 'auto' && inQuarter(d));
+const isRest = d => !!D.QUARTER.restDays[d];
+const shields = () => S.hero.free + S.hero.extra;
+/* 0 = before the quarter, 1-10 = weeks, 11 = finals, 12 = off-season */
+function weekOf(d = S.lastDay) {
+  if (S.settings.week) return S.settings.week;
+  if (d < D.QUARTER.start) return 0;
+  if (d > D.QUARTER.end) return 12;
+  return d >= D.QUARTER.finalsStart ? 11 : Math.min(10, Math.floor(diffDays(D.QUARTER.start, d) / 7) + 1);
+}
+function bossAt(d = S.lastDay) {
+  let e;
+  const mon = mondayOf(d), ov = S.settings.week;
+  if (ov) { const b = D.ENCOUNTERS[ov - 1]; e = { ...b, id: `OV${ov}@${mon}`, start: mon, end: addDays(mon, 6) }; }
+  else e = D.ENCOUNTERS.find(x => d >= x.start && d <= x.end);
+  if (!e) {
+    const pre = d < D.QUARTER.start, i = Math.floor(toMs(mon) / 6048e5) % D.ROAMING.length;
+    e = { ...(pre ? D.TRAINING_BOSS : D.ROAMING[i]), week: pre ? 0 : 12, id: 'TC@' + mon, start: mon, end: addDays(mon, 6) };
+  }
+  return S.bosses[e.id] || (S.bosses[e.id] = { id: e.id, week: e.week, start: e.start, end: e.end, sprite: e.sprite, name: e.name, taunt: e.taunt, max: e.hp, hp: e.hp, dead: '', struck: false });
+}
+const scheduled = (cid, d = S.lastDay) => (S.schedule[cid] || []).includes(dow(d)) && !isRest(d);
+
+/* ---------- days ---------- */
+function dayRec(d) { return S.days[d] || (S.days[d] = mkDay(d)); }
+function today() {
+  const d = S.lastDay, day = dayRec(d);
+  if (!day.made) {
+    day.made = true;
+    day.cursed = S.hero.cursed;
+    D.CLASSES.forEach(c => { day.learn[c.id] = { topic: S.topics[c.id] || '', note: '', done: false, living: S.living, award: null }; });
+    S.templates.filter(t => t.days.includes(dow(d))).forEach(t => day.quests.push(normQuest({ ...t, id: uid(), core: t.id })));
+    S.queue.filter(q => q.due <= d).forEach(q => {
+      const { due, ...rest } = q;
+      /* a deferred daily returns only if today did not already spawn the same one */
+      if (rest.core && day.quests.some(x => x.core === rest.core)) { rest.title = rest.title.replace(/ \(deferred\)$/, '') + ' (deferred)'; }
+      day.quests.push({ ...rest, id: uid(), core: '', deferred: false, done: false, award: null, overdue: rest.overdue || due < d });
+    });
+    S.queue = S.queue.filter(q => q.due > d);
+  }
+  D.CLASSES.forEach(c => { if (!day.learn[c.id]) day.learn[c.id] = { topic: '', note: '', done: false, living: false, award: null }; });
+  return day;
+}
+const counts = (day = today()) => ({
+  learn: Object.values(day.learn).filter(l => l.done).length,
+  quests: day.quests.filter(q => q.done && !q.shrunk).length,
+  shrunk: day.quests.filter(q => q.done && q.shrunk).length,
+  workouts: day.workouts
+});
+function gate(day = today()) {
+  const c = counts(day);
+  if (c.learn || c.workouts || c.shrunk || c.quests >= 2) return { ok: true, msg: '' };
+  return { ok: false, msg: c.quests === 1 ? '1 more quest lights the fire' : 'Do 2 quests, 1 class or 1 workout first' };
+}
+function fullClear(day = today()) {
+  const core = day.quests.filter(q => q.core);
+  return core.length >= 3 && !day.cut && core.every(q => q.done) && D.CLASSES.every(c => !scheduled(c.id, day.d) || day.learn[c.id].done);
+}
+
+/* ---------- XP, gold, HP ---------- */
+function gainXP(base, cat) {
+  const x = Math.round(base * (S.hero.cursed ? PEN.curse : 1));
+  S.hero.loose += x; S.hero.life += x; S.cat[cat] += x; today().xp += x;
+  return x;
+}
+function heal(n) {
+  if (S.hero.hollow) return 0;
+  const before = S.hero.hp; S.hero.hp = Math.min(100, before + n);
+  return S.hero.hp - before;
+}
+function bank(x) {
+  const h = S.hero, ups = [];
+  h.xp += x;
+  while (h.xp >= need(h.level)) { h.xp -= need(h.level); h.level++; ups.push(h.level); }
+  return ups;
+}
+/* Loose XP is taken first, then progress inside the current level. Never costs a level. */
+function drainXP(n) {
+  const h = S.hero, a = Math.min(h.loose, n), b = Math.min(h.xp, n - a);
+  h.loose -= a; h.xp -= b;
+  return a + b;
+}
+function hurt(n) {
+  const h = S.hero;
+  if (h.hollow) return { dmg: 0, hollow: false };
+  const dmg = Math.min(h.hp, n);
+  h.hp -= dmg;
+  if (h.hp > 0) return { dmg, hollow: false };
+  h.streak = 0; h.loose = 0; h.level = Math.max(1, h.level - 1); h.xp = Math.min(h.xp, need(h.level) - 1); h.hollow = { trial: 0 };
+  return { dmg, hollow: true };
+}
+function damageBoss(n) {
+  const b = bossAt(), hit = b.dead ? 0 : Math.min(b.hp, n);
+  if (!hit) return { hit: 0, id: b.id, killed: null };
+  b.hp -= hit; today().dmg += hit;
+  if (b.hp > 0) return { hit, id: b.id, killed: null };
+  b.dead = S.lastDay;
+  S.trophies.push({ id: b.id, name: b.name, sprite: b.sprite, day: S.lastDay });
+  const xp = gainXP(R.boss.xp, 'boss'), hp = heal(R.boss.hp);
+  S.hero.gold += R.boss.gold;
+  return { hit, id: b.id, killed: { name: b.name, sprite: b.sprite, xp, gold: R.boss.gold, hp } };
+}
+/* Shared path for every completed piece of work */
+function award({ xp, dmg, gold, cat, crit = false, roll = Math.random() }) {
+  const x = gainXP(xp * (crit ? 1.5 + roll * 0.5 : 1), cat);
+  S.hero.gold += gold;
+  const b = damageBoss(dmg);
+  const a = { xp: x, gold, dmg: b.hit, crit, boss: b.id, disc: '', heal: 0, banked: false };
+  return { a, killed: b.killed };
+}
+function revoke(a, cat) {
+  const h = S.hero, day = today();
+  h.loose = Math.max(0, h.loose - a.xp); h.life = Math.max(0, h.life - a.xp); S.cat[cat] = Math.max(0, S.cat[cat] - a.xp); day.xp = Math.max(0, day.xp - a.xp);
+  h.gold = Math.max(0, h.gold - a.gold);
+  const b = S.bosses[a.boss];
+  if (b && !b.dead) { b.hp = Math.min(b.max, b.hp + a.dmg); day.dmg = Math.max(0, day.dmg - a.dmg); }
+  if (a.disc === 'step') h.disc = Math.max(0, h.disc - 1);
+  if (a.disc === 'full') { h.disc = 2; h.gold = Math.max(0, h.gold - R.discipline.gold); if (!h.hollow) h.hp = Math.max(1, h.hp - a.heal); }
+}
+const done = () => save();
+
+/* ---------- actions ---------- */
+const findQ = id => today().quests.find(q => q.id === id);
+function completeQuest(id) {
+  const q = findQ(id); if (!q || q.done || q.deferred) return null;
+  const t = D.TIERS[q.tier], half = q.shrunk || q.overdue ? 0.5 : 1;
+  const crit = !q.shrunk && !q.overdue && q.roll < 0.15;
+  const r = award({ xp: t.xp * half, dmg: Math.round(t.dmg * (q.shrunk ? 0.5 : 1)), gold: q.shrunk ? Math.ceil(t.gold / 2) : t.gold, cat: 'quest', crit, roll: (q.roll * 7.3) % 1 });
+  q.done = true; q.award = r.a; done();
+  return r;
+}
+function undoQuest(id) {
+  const q = findQ(id); if (!q || !q.done) return false;
+  if (!q.award || q.award.banked) return false;
+  revoke(q.award, 'quest'); q.done = false; q.award = null; done(); return true;
+}
+function shrinkQuest(id) { const q = findQ(id); if (!q || q.done || q.deferred) return null; q.shrunk = !q.shrunk; done(); return q; }
+function deferQuest(id) {
+  const q = findQ(id); if (!q || q.done || q.deferred) return null;
+  const h = S.hero, tomorrow = addDays(S.lastDay, 1), out = { broke: false, hp: 0, xp: 0, hollow: false, safe: !hardcore() };
+  if (h.free > 0) h.free--;
+  else if (h.extra > 0) h.extra--;
+  else {
+    out.broke = true;
+    if (hardcore()) {
+      out.xp = drainXP(PEN.shieldXp); h.multBreak = tomorrow;
+      const r = hurt(PEN.shieldHp); out.hp = r.dmg; out.hollow = r.hollow;
+    }
+  }
+  q.deferred = true;
+  S.queue.push({ ...normQuest(q), deferred: false, due: tomorrow });
+  done(); return out;
+}
+function deleteQuest(id, forever) {
+  const day = today(), q = findQ(id); if (!q) return;
+  if (q.core) { day.cut++; if (forever) S.templates = S.templates.filter(t => t.id !== q.core); }
+  day.quests = day.quests.filter(x => x !== q); done();
+}
+function addQuest({ title, shrink, phase, tier, repeat }) {
+  title = str(title, 140).trim(); if (!title) return false;
+  const base = { id: 'c-' + uid(), title, shrink: str(shrink, 140).trim(), phase, tier };
+  if (repeat) S.templates.push({ ...base, days: [0, 1, 2, 3, 4, 5, 6] });
+  today().quests.push(normQuest({ ...base, id: uid(), core: repeat ? base.id : '' })); done(); return true;
+}
+function setLearnText(cid, field, v) {
+  const l = today().learn[cid]; if (!l) return;
+  l[field] = str(v, field === 'note' ? 280 : 160);
+  if (field === 'topic') S.topics[cid] = l.topic;
+  done();
+}
+function toggleLiving(cid) {
+  const day = today();
+  if (cid) { const l = day.learn[cid]; if (l.done) return null; l.living = !l.living; done(); return l.living; }
+  S.living = !S.living;
+  Object.values(day.learn).forEach(l => { if (!l.done) l.living = S.living; });
+  done(); return S.living;
+}
+function completeLearn(cid) {
+  const day = today(), l = day.learn[cid], h = S.hero; if (!l || l.done) return null;
+  const all = D.CLASSES.every(c => c.id === cid || day.learn[c.id].done);
+  const r = award({ xp: R.learn.xp + (l.living ? R.living.xp : 0), dmg: R.learn.dmg + (l.living ? R.living.dmg : 0), gold: R.learn.gold, cat: 'learn', crit: all });
+  r.living = l.living; r.all = all;
+  if (l.living) {
+    if (++h.disc >= 3) { h.disc = 0; h.gold += R.discipline.gold; r.a.heal = heal(R.discipline.hp); r.a.disc = 'full'; r.discipline = true; } else r.a.disc = 'step';
+  }
+  l.done = true; l.award = r.a; done(); return r;
+}
+function undoLearn(cid) {
+  const l = today().learn[cid]; if (!l || !l.done || !l.award || l.award.banked) return false;
+  revoke(l.award, 'learn'); l.done = false; l.award = null; done(); return true;
+}
+
+/* ---------- training ---------- */
+const sessKey = (w, s) => `W${w}-${s}`;
+function session(w, s) {
+  const k = sessKey(w, s), p = D.PLAN[w - 1];
+  const sets = e => e === 'plank' ? 1 : p[e].length;
+  const cur = S.sessions[k] || (S.sessions[k] = { sets: {}, done: '', times: 0 });
+  for (const e in D.EXERCISES) if (!cur.sets[e] || cur.sets[e].length !== sets(e)) cur.sets[e] = Array(sets(e)).fill(false);
+  return cur;
+}
+function toggleSet(w, s, e, i) { const x = session(w, s); if (x.done) return null; x.sets[e][i] = !x.sets[e][i]; done(); return x.sets[e][i]; }
+function toggleExercise(w, s, e) { const x = session(w, s); if (x.done) return null; const to = !x.sets[e].every(Boolean); x.sets[e] = x.sets[e].map(() => to); done(); return to; }
+const sessionReady = (w, s) => Object.values(session(w, s).sets).every(a => a.every(Boolean));
+function finishSession(w, s) {
+  const x = session(w, s); if (x.done || !sessionReady(w, s)) return null;
+  const r = award({ xp: R.workout.xp, dmg: R.workout.dmg, gold: R.workout.gold, cat: 'train', crit: true });
+  x.done = S.lastDay; x.times++; today().workouts++;
+  S.workoutLog.push({ d: S.lastDay, k: sessKey(w, s), xp: r.a.xp }); done(); return r;
+}
+function repeatSession(w, s) { const x = session(w, s); if (!x.done || x.done === S.lastDay) return false; x.done = ''; for (const e in x.sets) x.sets[e] = x.sets[e].map(() => false); done(); return true; }
+const bestPR = k => S.prs.filter(p => p.k === k).reduce((m, p) => Math.max(m, p.r), D.BASELINE[k]);
+function logPR(k, reps) {
+  reps = Math.floor(Number(reps)); if (!(reps > 0 && reps < 1000)) return null;
+  const old = bestPR(k), isPR = reps > old, r = isPR ? award({ xp: R.pr.xp, dmg: R.pr.dmg, gold: R.pr.gold, cat: 'train' }) : { a: null, killed: null };
+  S.prs.push({ d: S.lastDay, k, r: reps, pr: isPR, award: r.a }); done();
+  return { ...r, isPR, old };
+}
+function undoPR() {
+  const p = S.prs[S.prs.length - 1]; if (!p) return false;
+  if (p.award && !p.award.banked && p.d === S.lastDay) revoke(p.award, 'train');
+  S.prs.pop(); done(); return true;
+}
+
+/* ---------- bingo ---------- */
+const LINES = [];
+for (let i = 0; i < 5; i++) { LINES.push([0, 1, 2, 3, 4].map(j => i * 5 + j)); LINES.push([0, 1, 2, 3, 4].map(j => j * 5 + i)); }
+LINES.push([0, 6, 12, 18, 24], [4, 8, 12, 16, 20]);
+function tileDone(i) {
+  const t = S.bingo.tiles[i];
+  if (i === 12) return S.hero.saves >= 30;
+  return t.type === 'once' ? t.done : t.type === 'count' ? t.count >= t.target : t.subs.length > 0 && t.subs.every(x => x.d);
+}
+function bingoStats() {
+  const n = S.bingo.tiles.filter((_, i) => tileDone(i)).length, lines = LINES.map((l, i) => l.every(tileDone) ? i : -1).filter(i => i >= 0);
+  return { n, lines, tier: lines.length >= 2 || n >= 15 ? 3 : lines.length ? 2 : n >= 5 ? 1 : 0 };
+}
+/* Pays each tile and line exactly once, no matter how often it is toggled */
+function settleBingo() {
+  const got = { tiles: [], lines: [], xp: 0, gold: 0 };
+  S.bingo.tiles.forEach((t, i) => { if (!t.paid && tileDone(i)) { t.paid = true; got.tiles.push(i); got.xp += gainXP(R.tile.xp, 'bingo'); got.gold += R.tile.gold; } });
+  bingoStats().lines.forEach(i => { if (!S.bingo.lines.includes(i)) { S.bingo.lines.push(i); got.lines.push(i); got.xp += gainXP(R.line.xp, 'bingo'); got.gold += R.line.gold; } });
+  S.hero.gold += got.gold;
+  return got;
+}
+function editTile(i, fn) { if (i !== 12) fn(S.bingo.tiles[i]); const g = settleBingo(); done(); return g; }
+function focusIds() { const w = mondayOf(S.lastDay); if (S.bingo.focus.week !== w) S.bingo.focus = { week: w, ids: [] }; return S.bingo.focus.ids; }
+function toggleFocus(i) { const f = focusIds(), at = f.indexOf(i); if (at >= 0) f.splice(at, 1); else if (f.length >= 2) return false; else f.push(i); done(); return true; }
+
+/* ---------- shop ---------- */
+function shopState(it) {
+  const h = S.hero;
+  if (it.tint) return S.shop.owned.includes(it.tint) ? { ok: true, owned: true, on: S.shop.tint === it.tint } : { ok: h.gold >= it.cost, why: 'NEED GOLD' };
+  if (it.id === 'tonic' && h.hollow) return { ok: false, why: 'HOLLOWED' };
+  if (it.id === 'tonic' && h.hp >= 100) return { ok: false, why: 'HP FULL' };
+  if (it.id === 'shield' && shields() >= 4) return { ok: false, why: 'MAX 4' };
+  if (it.id === 'ward' && h.wards >= 3) return { ok: false, why: 'MAX 3' };
+  return { ok: h.gold >= it.cost, why: 'NEED GOLD' };
+}
+function buy(id) {
+  const it = D.SHOP.find(x => x.id === id); if (!it) return null;
+  const st = shopState(it), h = S.hero;
+  if (st.owned) { S.shop.tint = st.on ? 'amber' : it.tint; done(); return { equip: true, on: !st.on, it }; }
+  if (!st.ok) return { fail: st.why };
+  h.gold -= it.cost;
+  const out = { it };
+  if (it.tint) { S.shop.owned.push(it.tint); S.shop.tint = it.tint; }
+  else if (id === 'tonic') out.heal = heal(35);
+  else if (id === 'shield') h.extra++;
+  else if (id === 'ward') h.wards++;
+  done(); return out;
+}
+
+/* ---------- focus sprint ---------- */
+const timerLeft = (now = Date.now()) => !S.timer ? 0 : S.timer.running ? Math.max(0, Math.ceil((S.timer.endAt - now) / 1000)) : S.timer.left;
+function startTimer(min) { const total = Math.round(min * 60); S.timer = { total, left: total, endAt: Date.now() + total * 1000, running: true }; done(); }
+function pauseTimer() { const t = S.timer; if (!t) return; if (t.running) { t.left = timerLeft(); t.running = false; } else { t.endAt = Date.now() + t.left * 1000; t.running = true; } done(); }
+function dropTimer() { S.timer = null; done(); }
+function finishTimer() { S.timer = null; today().sprints++; const r = award({ xp: R.sprint.xp, dmg: R.sprint.dmg, gold: R.sprint.gold, cat: 'focus' }); done(); return r; }
+
+/* ---------- campfire ---------- */
+function lockAwards(day) {
+  day.quests.forEach(q => { if (q.award) q.award.banked = true; });
+  Object.values(day.learn).forEach(l => { if (l.award) l.award.banked = true; });
+  S.prs.forEach(p => { if (p.award) p.award.banked = true; });
+}
+function multToday(streak) { return S.hero.multBreak === S.lastDay ? 1 : multFor(streak); }
+function previewSave() { const st = S.hero.streak + (today().saved ? 0 : 1); return { streak: st, mult: multToday(st), loose: S.hero.loose }; }
+/* First tap of the day saves it. Later taps only bank whatever was earned since. */
+function lightCampfire() {
+  const h = S.hero, day = today();
+  const out = { stoke: day.saved, before: h.level, day: S.lastDay, dmg: day.dmg };
+  if (!day.saved) {
+    if (!gate(day).ok) return null;
+    if (fullClear(day)) { day.chest = true; out.chest = { xp: gainXP(R.fullClear.xp, 'chest'), gold: R.fullClear.gold, hp: heal(R.fullClear.hp) }; h.gold += R.fullClear.gold; }
+    h.streak++; h.best = Math.max(h.best, h.streak); h.saves++;
+    out.bingo = settleBingo();
+  }
+  out.streak = h.streak; out.mult = multToday(h.streak); out.base = h.loose; out.banked = Math.round(h.loose * out.mult);
+  h.life += out.banked - out.base; h.loose = 0;
+  let total = out.banked;
+  if (!day.saved) {
+    if (h.soul) { out.soul = Math.round(h.soul.xp * PEN.soulReclaim); total += out.soul; h.soul = null; }
+    if (h.cursed) { h.cursed = false; out.uncursed = true; }
+    h.missRun = 0;
+    if (h.hollow) { h.hollow.trial++; out.trial = h.hollow.trial; if (h.hollow.trial >= PEN.trialDays) { h.hollow = null; h.hp = PEN.trialHp; out.relit = true; } }
+  }
+  out.levels = bank(total); out.after = h.level;
+  const c = counts(day);
+  const prev = day.recap;
+  day.saved = true; day.status = 'saved';
+  day.recap = { base: out.base + (prev ? prev.base : 0), mult: out.mult, banked: total + (prev ? prev.banked : 0), streak: h.streak, quests: c.quests + c.shrunk, learn: c.learn };
+  lockAwards(day); done();
+  return out;
+}
+function tomorrowFirst() {
+  const t = addDays(S.lastDay, 1), order = D.PHASES.map(p => p.id);
+  const list = [...S.queue.filter(x => x.due <= t), ...S.templates.filter(x => x.days.includes(dow(t)))].sort((x, y) => order.indexOf(x.phase) - order.indexOf(y.phase));
+  return list.length ? list[0].title : 'Open the camp and add one quest';
+}
+
+/* ---------- day rollover ---------- */
+function settle(target) {
+  const events = [];
+  const h = S.hero;
+  if (target < S.lastDay) {
+    /* one day back is normal when flying west; more means the device clock was wrong */
+    if (diffDays(target, S.lastDay) > 1) { S.lastDay = target; save(); }
+    return events;
+  }
+  /* over a year away (or a wildly wrong clock): resume without replaying every day */
+  if (diffDays(S.lastDay, target) > 400) { S.lastDay = target; save(); return events; }
+  while (S.lastDay < target) {
+    const d = S.lastDay, day = dayRec(d), next = addDays(d, 1), hard = hardcore(d);
+    if (!day.saved) {
+      if (!hard || d === S.created) day.status = 'safe';
+      else if (isRest(d)) { day.status = 'rest'; events.push({ type: 'rest', d }); }
+      else if (h.wards > 0) { h.wards--; day.status = 'ward'; events.push({ type: 'ward', d }); }
+      else {
+        day.status = 'missed'; h.missRun++;
+        const ev = { type: 'miss', d, streak: h.streak, soul: null, shattered: null };
+        h.streak = 0;
+        if (h.soul) { ev.shattered = h.soul.xp; h.soul = null; }
+        else if (h.missRun === 1) { const lost = Math.round(h.loose * PEN.soulDrop); h.loose -= lost; h.soul = { xp: lost, from: d }; ev.soul = lost; }
+        h.cursed = true;
+        if (h.hollow) h.hollow.trial = 0;
+        const r = hurt(PEN.missHp); ev.hp = r.dmg; events.push(ev);
+        if (r.hollow) events.push({ type: 'hollow', d, level: h.level });
+      }
+    }
+    const b = bossAt(d);
+    if (hard && d === b.end && !b.dead && !b.struck && d !== S.created) {
+      b.struck = true;
+      const xp = drainXP(PEN.bossXp), r = hurt(PEN.bossHp);
+      events.push({ type: 'boss', d, name: b.name, sprite: b.sprite, xp, hp: r.dmg });
+      if (r.hollow) events.push({ type: 'hollow', d, level: h.level });
+    }
+    /* unfinished one-off quests carry over at half XP; dailies respawn on their own */
+    if (day.made) day.quests.filter(q => !q.core && !q.done && !q.deferred).forEach(q => S.queue.push({ ...normQuest(q), overdue: true, due: next }));
+    if (dow(next) === 1) h.free = 2;
+    S.lastDay = next;
+  }
+  if (events.length || !dayRec(target).made) save();
+  return events;
+}
+function checkArmed() {
+  if (S.settings.stakes === 'auto' && inQuarter(S.lastDay) && !S.flags.armed) { S.flags.armed = true; save(); return true; }
+  return false;
+}
+function quarterStats() {
+  const ds = Object.values(S.days).filter(d => inQuarter(d.d));
+  return {
+    saved: ds.filter(d => d.saved).length, missed: ds.filter(d => d.status === 'missed').length,
+    quests: ds.reduce((n, d) => n + d.quests.filter(q => q.done).length, 0), learn: ds.reduce((n, d) => n + Object.values(d.learn).filter(l => l.done).length, 0),
+    workouts: S.workoutLog.filter(w => inQuarter(w.d)).length, bosses: S.trophies.filter(t => inQuarter(t.day)).length,
+    xp: ds.reduce((n, d) => n + d.xp, 0), push: bestPR('push'), pull: bestPR('pull')
+  };
+}
+function claimQuarter() {
+  if (S.flags.quarter || S.lastDay < D.QUARTER.end) return null;
+  S.flags.quarter = true; const xp = gainXP(R.quarter.xp, 'chest'); S.hero.gold += R.quarter.gold; done(); return { xp, gold: R.quarter.gold };
+}
+
+/* ---------- backup ---------- */
+const exportJSON = () => JSON.stringify({ app: 'quest-log-2027', v: VERSION, exported: new Date().toISOString(), state: S }, null, 1);
+function importJSON(text) {
+  let p;
+  try { p = JSON.parse(text); } catch (e) { return { error: 'That is not valid JSON.' }; }
+  const st = p && p.app === 'quest-log-2027' ? p.state : p;
+  if (!st || typeof st !== 'object' || !st.hero || typeof st.hero.level !== 'number' || !st.days || !st.bingo) return { error: 'This is not a Quest Log 2027 save.' };
+  if (st.v !== VERSION) return { error: `Save version ${st.v} is not supported (expected ${VERSION}).` };
+  S = normalize(st, gameDay());
+  /* restoring an older backup must not punish the days it knows nothing about */
+  const now = gameDay();
+  if (S.lastDay < now) { if (mondayOf(S.lastDay) !== mondayOf(now)) S.hero.free = 2; S.lastDay = now; }
+  save(); return { ok: true };
+}
+function reset() { S = fresh(gameDay()); save(); }
+
+window.QuestEngine = {
+  KEY, get S() { return S; }, get memoryOnly() { return memoryOnly; }, onEmit(f) { emit = f; },
+  load, save, reset, exportJSON, importJSON, normalize,
+  gameDay, addDays, diffDays, dow, mondayOf, need, rank, multFor, multToday, hardcore, isRest, inQuarter, shields, weekOf, bossAt, scheduled,
+  today, counts, gate, fullClear, previewSave, tomorrowFirst, lightCampfire, settle, checkArmed, quarterStats, claimQuarter,
+  completeQuest, undoQuest, shrinkQuest, deferQuest, deleteQuest, addQuest, setLearnText, toggleLiving, completeLearn, undoLearn,
+  session, toggleSet, toggleExercise, sessionReady, finishSession, repeatSession, bestPR, logPR, undoPR,
+  LINES, tileDone, bingoStats, settleBingo, editTile, focusIds, toggleFocus, shopState, buy, timerLeft, startTimer, pauseTimer, dropTimer, finishTimer,
+  restoreQuests() { const have = new Set(S.templates.map(t => t.id)); D.QUESTS.forEach(q => { if (!have.has(q.id)) S.templates.push({ ...q, days: q.days.slice() }); }); save(); }
+};
+})();
+
+/* ================================================================
+ * PART 2 - UI
+ * ================================================================ */
+(() => {
+'use strict';
+if (typeof document === 'undefined') return;
+const E = window.QuestEngine, D = window.QDATA, X = window.Sprites, A = window.GameAudio;
+const $ = (q, r = document) => r.querySelector(q);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const S = () => E.S, H = () => E.S.hero;
+const img = X.img, plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, fmtX = m => m.toFixed(2).replace(/0$/, '') + 'x';
+const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'], DAYN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const nice = k => `${DAYN[E.dow(k)]} ${MON[+k.slice(5, 7) - 1]} ${+k.slice(8)}`;
+const TABS = [['camp', 'CAMP', 'camp'], ['train', 'TRAIN', 'dumbbell'], ['bingo', 'BINGO', 'bingo'], ['stats', 'STATS', 'chart']];
+
+/* View-only state. fake overrides hero fields for the sandbox previews and is never saved. */
+const UI = { tab: 'camp', week: 0, card: 0, shut: {}, add: null, mins: 25, custom: 90, rest: null, restLen: 75, logs: 7, find: '', fake: null, fakeBoss: null, listAll: false, winUntil: 0, prMsg: '', install: null, waiting: null, busy: false };
+const view = () => UI.fake ? { ...H(), ...UI.fake } : H();
+const mq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+const still = () => S().settings.reduced || mq.matches;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- juice ---------- */
+const sfx = n => A.play(n);
+function buzz(p) { if (S().settings.haptics && navigator.vibrate) try { navigator.vibrate(p); } catch (e) { /* blocked by the browser */ } }
+const centre = el => { const r = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null; return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: innerWidth / 2, y: innerHeight / 2 }; };
+function float(at, text, cls = 'cyan', delay = 0) {
+  const el = document.createElement('div');
+  el.className = 'float ' + cls; el.textContent = text; el.style.animationDelay = delay + 'ms';
+  $('#fx').append(el);
+  const w = el.offsetWidth;
+  el.style.left = Math.max(6, Math.min(innerWidth - w - 6, at.x - w / 2)) + 'px'; el.style.top = Math.max(80, at.y - 26) + 'px';
+  setTimeout(() => el.remove(), 1300 + delay);
+}
+function burst(at, colors, n = 16, power = 90) {
+  if (still() || !Element.prototype.animate) return;
+  for (let i = 0; i < n; i++) {
+    const b = document.createElement('i'), a = Math.random() * 6.28, d = power * (0.35 + Math.random() * 0.75);
+    b.className = 'bit'; b.style.background = colors[i % colors.length];
+    $('#fx').append(b);
+    const p = (x, y, s) => `translate(${Math.round(at.x + x)}px,${Math.round(at.y + y)}px) scale(${s})`;
+    b.animate([{ transform: p(0, 0, 1) }, { transform: p(Math.cos(a) * d * 0.8, Math.sin(a) * d * 0.8 - 22, 1), offset: 0.55 }, { transform: p(Math.cos(a) * d, Math.sin(a) * d + 34, 0.35), opacity: 0.2 }], { duration: 520 + Math.random() * 380, easing: 'steps(14)' }).onfinish = () => b.remove();
+    setTimeout(() => b.remove(), 1200);
+  }
+}
+const SPARK = ['#ffd24c', '#fff1b8', '#ffae33', '#ff6229'], SOUL = ['#2de2e6', '#a0fbf5', '#1fb0bd'], BLOOD = ['#e83b4a', '#8e2233', '#ff9a8c'];
+function flashClass(cls, ms) { const r = document.documentElement; r.classList.remove(cls); void r.offsetWidth; r.classList.add(cls); setTimeout(() => r.classList.remove(cls), ms); }
+const shake = () => { if (!still()) flashClass('shake', 340); };
+const flash = c => { if (still()) return; document.documentElement.style.setProperty('--flash', c); flashClass('redflash', 420); };
+function win(sec = 1.4) { UI.winUntil = performance.now() / 1000 + sec; X.Diorama.cheer(sec); }
+
+const banners = []; let bannerBusy = false;
+function banner(title, sub, { color = '#ffd24c', icon = 'star', sound, buzz: bz } = {}) {
+  return new Promise(res => { banners.push({ title, sub, color, icon, sound, bz, res }); if (!bannerBusy) nextBanner(); });
+}
+function nextBanner() {
+  const b = banners.shift(), el = $('#banner');
+  if (!b) { bannerBusy = false; el.className = ''; el.innerHTML = ''; return; }
+  bannerBusy = true;
+  el.style.setProperty('--c', b.color);
+  el.innerHTML = `<div><div class="line"></div>${img(b.icon, 64)}<h2>${esc(b.title)}</h2><p>${esc(b.sub || '')}</p><div class="line" style="margin-top:12px"></div></div>`;
+  el.className = 'show';
+  if (b.sound) sfx(b.sound);
+  buzz(b.bz || 40);
+  let over = false;
+  const end = () => { if (over) return; over = true; clearTimeout(tm); el.onclick = null; b.res(); nextBanner(); };
+  const tm = setTimeout(end, 1900); el.onclick = end;
+}
+function toast(html, { bad = false, ms = 3200, keep = false } = {}) {
+  const t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : ''); t.innerHTML = html;
+  const box = $('#toasts'); [...box.children].filter(x => x.innerHTML === t.innerHTML).forEach(x => x.remove()); while (box.children.length > 2) box.firstChild.remove();
+  box.append(t); if (!keep) setTimeout(() => t.remove(), ms); return t;
+}
+function nope(el, msg) { sfx('error'); buzz(30); if (el) { el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge'); } if (msg) toast(esc(msg), { bad: true }); }
+
+/* One feedback path for every kind of finished work */
+function reward(r, at, sound = 'chime') {
+  if (!r || !r.a) return;
+  const a = r.a;
+  float(at, a.crit ? `CRIT! +${a.xp}` : `+${a.xp} XP`, a.crit ? 'crit' : 'cyan');
+  if (a.gold) float({ x: at.x + 34, y: at.y + 24 }, `+${a.gold} G`, 'gold', 160);
+  burst(at, a.crit ? SPARK : SOUL, a.crit ? 34 : 14, a.crit ? 150 : 80);
+  sfx(a.crit ? 'crit' : sound); buzz(a.crit ? [30, 40, 60] : 18);
+  if (a.crit) { shake(); win(); }
+  if (a.dmg) {
+    const c = $('#boss-slot canvas'), seen = c && UI.tab === 'camp' && c.getBoundingClientRect().bottom > 120;
+    setTimeout(() => { if (!r.killed) { actor.hit(); if (!a.crit) sfx('hit'); } if (seen) float(centre(c), `-${a.dmg}`, 'red'); }, 260);
+  }
+  if (r.killed) {
+    const k = r.killed;
+    actor.shatter(); shake();
+    setTimeout(() => { burst(centre($('#boss-slot canvas')), SPARK, 40, 170); win(3); }, 300);
+    banner('BOSS SLAIN!', `${k.name}: +${k.xp} XP, +${k.gold} gold${k.hp ? `, +${k.hp} HP` : ''}`, { icon: 'boss_' + k.sprite, sound: 'bossDown', buzz: [60, 50, 120] });
+  }
+}
+function bingoReward(g, at) {
+  if (!g || !g.tiles.length && !g.lines.length) return;
+  burst(at || centre(), SPARK, 34, 150); win(2);
+  if (g.lines.length) banner(g.lines.length > 1 ? 'DOUBLE LINE!' : 'BINGO LINE!', `+${g.xp} XP, +${g.gold} gold`, { icon: 'trophy', sound: 'bingo', buzz: [40, 40, 90] });
+  else banner('TILE CLEARED!', `+${g.xp} XP, +${g.gold} gold`, { icon: 'star', sound: 'bingo' });
+}
+function pain(at, hp, xp, sound = 'damage') {
+  if (hp) float(at, `-${hp} HP`, 'red'); if (xp) float({ x: at.x, y: at.y + 24 }, `-${xp} XP`, 'amber', 180);
+  burst(at, BLOOD, 22, 110); shake(); flash('#e83b4a'); sfx(sound); buzz([70, 40, 70]);
+}
+
+/* ---------- modals ---------- */
+const stack = [];
+function openModal({ title, icon, color, render, onClose, closable = true }) {
+  const el = document.createElement('div'), prev = document.activeElement, prevId = prev && prev.id;
+  el.className = 'modal';
+  const id = 'm' + Date.now().toString(36) + stack.length;
+  el.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="${id}" tabindex="-1"${color ? ` style="--fr:${color}"` : ''}><header>${icon ? img(icon, 32) : ''}<h2 id="${id}">${esc(title)}</h2>${closable ? `<button class="btn sq" data-act="close" aria-label="Close">X</button>` : ''}</header><div class="body"></div></div>`;
+  let resolve; const m = { el, closable, done: new Promise(r => { resolve = r; }), result: undefined };
+  m.refresh = () => { const b = $('.body', el), y = b.scrollTop; keepFocus(b, () => { b.innerHTML = render(m); }); b.scrollTop = y; if (m.after) m.after(); };
+  m.close = v => {
+    const i = stack.indexOf(m); if (i < 0) return;
+    stack.splice(i, 1); el.remove(); if (onClose) onClose(v); resolve(v);
+    const back = prev && prev.isConnected ? prev : prevId && document.getElementById(prevId);
+    if (back && back !== document.body) back.focus({ preventScroll: true });
+  };
+  stack.push(m); $('#modals').append(el); m.refresh(); $('.sheet', el).focus({ preventScroll: true });
+  return m;
+}
+const top = () => stack[stack.length - 1];
+function ask(title, text, yes, { no = 'CANCEL', danger = false, icon = 'scroll', alt } = {}) {
+  return openModal({ title, icon, color: danger ? '#8e2233' : undefined, render: () => `<p>${text}</p><div class="form"><button class="btn block ${danger ? 'danger' : 'primary'}" data-act="answer" data-v="yes">${yes}</button>${alt ? `<button class="btn block" data-act="answer" data-v="alt">${alt}</button>` : ''}<button class="btn block" data-act="answer" data-v="">${no}</button></div>` }).done;
+}
+document.addEventListener('keydown', e => {
+  const m = top(); if (!m) return;
+  if (e.key === 'Escape' && m.closable) { m.close(); return; }
+  if (e.key !== 'Tab') return;
+  const f = [...m.el.querySelectorAll('button,input,select,textarea,a[href]')].filter(x => x.offsetParent !== null); if (!f.length) return;
+  const a = document.activeElement, first = f[0], last = f[f.length - 1];
+  if (e.shiftKey && (a === first || !f.includes(a))) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && (a === last || !m.el.contains(a))) { e.preventDefault(); first.focus(); }
+});
+/* Re-rendering must not steal the keyboard or cursor */
+function keepFocus(root, fn) {
+  const a = document.activeElement, id = a && root.contains(a) ? a.id : '';
+  let sel = null; try { sel = id && [a.selectionStart, a.selectionEnd]; } catch (e) { /* number inputs */ }
+  fn();
+  const n = id && document.getElementById(id); if (!n) return;
+  n.focus({ preventScroll: true }); try { if (sel && sel[0] !== null) n.setSelectionRange(sel[0], sel[1]); } catch (e) { /* number inputs */ }
+}
+
+/* ---------- HUD ---------- */
+const avatar = document.createElement('canvas'); avatar.width = avatar.height = 24;
+function hearts(h) {
+  let s = '';
+  for (let i = 0; i < 5; i++) { const v = h.hp - i * 20; s += img(v > 10 ? (h.cursed ? 'heartCursed' : 'heart') : v > 0 ? (h.cursed ? 'heartCursedHalf' : 'heartHalf') : 'heartEmpty', 16); }
+  return s;
+}
+const moodOf = h => h.hollow || h.hp <= 30 ? 'hurt' : h.cursed ? 'cursed' : '';
+function renderHud() {
+  const h = view(), need = E.need(h.level), hard = E.hardcore(), a = Math.min(1, h.xp / need), b = Math.min(1 - a, h.loose / need), w = E.weekOf();
+  const mode = h.hollow ? `<span class="hollow">HOLLOWED: TRIAL ${h.hollow.trial}/2</span>` : h.cursed ? '<span class="cursed">CURSED: 0.75x XP</span>' : hard ? `<span class="hard">HARDCORE${w >= 1 && w <= 10 ? ' WEEK ' + w : w === 11 ? ' FINALS' : ''}</span>` : '<span class="safe">TRAINING: SAFE MODE</span>';
+  const p = E.previewSave(), sh = E.shields();
+  let shields = ''; for (let i = 0; i < Math.max(2, sh); i++) shields += img(i < sh ? 'shield' : 'shieldEmpty', 16);
+  $('#hud').innerHTML = `<div class="hud-grid"><div class="avatar ${moodOf(h)}" id="avatar-slot"></div><div>
+    <div class="hud-1"><div class="lv">LEVEL ${h.level}<b>${E.rank(h.level)}</b></div>
+      <span class="stat gold" aria-label="${h.gold} gold">${img('coin', 16)}${h.gold}</span>
+      <button class="icon-btn" id="btn-mute" data-act="mute" aria-label="Sound" aria-pressed="${!S().settings.muted}">${img(S().settings.muted ? 'soundOff' : 'soundOn', 20)}</button>
+      <button class="icon-btn" id="btn-gear" data-act="settings" aria-label="Settings">${img('gear', 22)}</button></div>
+    <div class="xpbar" role="img" aria-label="XP ${h.xp} of ${need}, ${h.loose} loose and not yet banked"><i style="width:calc((100% - 6px)*${a.toFixed(3)})"></i>${h.loose ? `<i class="loose" style="left:calc(3px + (100% - 6px)*${a.toFixed(3)});width:calc((100% - 6px)*${b.toFixed(3)})"></i>` : ''}<span>XP ${h.xp}/${need}${h.loose ? `<em>+${h.loose} LOOSE</em>` : ''}</span></div>
+    <div class="hud-3"><span class="hearts" role="img" aria-label="${h.hp} of 100 HP">${hearts(h)}<b>${h.hp}/100</b></span><span class="shields" role="img" aria-label="${plural(sh, 'defer shield')}">${shields}</span><span class="stat ${h.streak > 2 ? 'amber' : ''}" aria-label="${h.streak} day streak">${img(h.cursed ? 'flame_cursed' : S().shop.tint === 'amber' ? 'flame' : 'flame_' + S().shop.tint, 16)}${h.streak}</span></div>
+  </div></div><div class="strip">${mode}<span>${h.wards ? `<span class="gold">WARD x${h.wards}</span> ` : ''}${H().multBreak === S().lastDay ? '<span class="red">BROKEN 1.0x</span>' : `${fmtX(p.mult)} FLAME`}</span></div>`;
+  $('#avatar-slot').append(avatar);
+}
+function renderNav() {
+  const dot = { camp: !E.today().saved && E.gate().ok };
+  $('#nav').innerHTML = TABS.map(([id, n, ic]) => `<button id="nav-${id}" data-act="tab" data-v="${id}"${UI.tab === id ? ' aria-current="page"' : ''}>${img(ic, 24)}${n}${dot[id] && UI.tab !== id ? '<i class="dot"></i>' : ''}</button>`).join('');
+}
+const RENDER = {};
+function render(all) {
+  renderHud(); renderNav();
+  const el = $('#tab-' + UI.tab), main = $('#main'), y = main.scrollTop;
+  keepFocus(el, () => { el.innerHTML = RENDER[UI.tab](); mount(el); });
+  main.scrollTop = y;
+  syncScene();
+  if (all) stack.forEach(m => m.refresh());
+}
+/* Animated canvases outlive re-renders and are dropped back into their slots */
+const campCanvas = document.createElement('canvas'), bossCanvas = document.createElement('canvas'), actor = new X.BossActor(bossCanvas);
+campCanvas.setAttribute('role', 'img'); campCanvas.setAttribute('aria-label', 'Animated campfire scene');
+bossCanvas.setAttribute('aria-hidden', 'true');
+function mount(el) {
+  const s = $('#scene-slot', el), b = $('#boss-slot', el);
+  if (s) { s.prepend(campCanvas); X.Diorama.attach(campCanvas); }
+  if (b) b.prepend(bossCanvas);
+  if (UI.tab === 'train') { const c = $('.cards', el); if (c) c.scrollLeft = UI.card * (c.firstElementChild.offsetWidth + 15); }
+}
+function syncScene() {
+  const h = view(), b = UI.fakeBoss || E.bossAt();
+  X.Diorama.set({ cursed: !!h.cursed, wounded: h.hp <= 30, hollowed: !!h.hollow, fireflies: h.streak >= 7, living: S().living || Object.values(E.today().learn).some(l => l.living), level: h.level, tint: S().shop.tint, boss: b.sprite, bossDead: !!b.dead });
+  actor.set(b.sprite, !!b.dead);
+}
+
+/* ---------- CAMP ---------- */
+const xpOf = n => Math.round(n * (H().cursed ? D.PENALTY.curse : 1));
+function bossHtml() {
+  const b = UI.fakeBoss || E.bossAt(), left = E.diffDays(S().lastDay, b.end), hard = E.hardcore();
+  const when = b.dead ? 'Slain. Trophy on the Stats shelf.' : !hard ? b.taunt : left <= 0 ? 'Strikes tonight: -15 HP, -50 XP' : `Strikes ${nice(b.end)} night`;
+  return `<div class="boss"><span id="boss-slot"></span><div class="grow"><div class="nm">${esc(b.name)}</div><div class="hpbar" role="img" aria-label="Boss HP ${b.hp} of ${b.max}"><i style="width:calc((100% - 6px)*${(b.hp / b.max).toFixed(3)})"></i><span>${b.dead ? 'DEFEATED' : `${b.hp} / ${b.max}`}</span></div><div class="small ${hard && !b.dead && left <= 1 ? 'red' : 'muted'}">${esc(when)}</div></div></div>`;
+}
+function pillsHtml() {
+  const q = D.QUARTER, items = [[q.start, 'START'], [q.finalsStart, 'FINALS'], [q.end, 'END']], next = items.findIndex(([d]) => d >= S().lastDay);
+  return `<div class="pills">${items.map(([d, n], i) => { const l = E.diffDays(S().lastDay, d); return `<div class="pill well ${i === next ? 'next' : ''}">${n}<b>${l > 0 ? l + (l === 1 ? ' DAY' : ' DAYS') : l === 0 ? 'TODAY' : 'DONE'}</b>${MON[+d.slice(5, 7) - 1]} ${+d.slice(8)}</div>`; }).join('')}</div>`;
+}
+function alertsHtml() {
+  const h = H(), day = E.today(), out = [], box = (cls, ic, t, p, extra = '') => out.push(`<div class="panel alert ${cls}">${img(ic, 40)}<div class="grow"><h3>${t}</h3><p>${p}</p>${extra}</div></div>`);
+  if (h.hollow) box('hollow', 'skull', 'REDEMPTION TRIAL', `Save ${2 - h.hollow.trial} more ${h.hollow.trial ? 'day' : 'days in a row'} to relight the fire and return to 60 HP.`);
+  if (h.soul && !day.saved) box('curse', 'soul', `DROPPED SOUL: ${h.soul.xp} XP`, `Save today to reclaim ${Math.round(h.soul.xp * D.PENALTY.soulReclaim)} XP${h.cursed ? ' and lift the Curse' : ''}. Miss today and it shatters.`);
+  else if (h.cursed && !h.hollow) box('curse', 'heartCursed', 'CURSED', 'XP gain is 0.75x until you save a day.');
+  if (E.isRest(S().lastDay)) box('rest', 'tent', `${D.QUARTER.restDays[S().lastDay]}: REST SHRINE`, 'No penalty if you skip today. Saving still counts.');
+  if (S().lastDay >= D.QUARTER.end && !S().flags.quarter) box('chest', 'chest', 'QUARTER CLEAR', 'Your Grand Chest is ready.', '<button class="btn primary block" style="margin-top:10px" data-act="quarter">OPEN IT</button>');
+  return out.join('');
+}
+function questHtml(q) {
+  const t = D.TIERS[q.tier], half = q.shrunk || q.overdue, xp = xpOf(t.xp * (half ? 0.5 : 1)), dmg = Math.round(t.dmg * (q.shrunk ? 0.5 : 1));
+  if (q.done) return `<div class="quest fin ok">${img('star', 16)}<span class="t">${esc(q.shrunk && q.shrink ? q.shrink : q.title)}</span><span class="xp">+${q.award ? q.award.xp : 0}</span>${q.award && !q.award.banked ? `<button class="btn" data-act="q-undo" data-id="${q.id}" aria-label="Undo ${esc(q.title)}">UNDO</button>` : ''}</div>`;
+  if (q.deferred) return `<div class="quest fin">${img('shield', 16)}<span class="t">${esc(q.title)}</span><span class="muted small">Tomorrow</span></div>`;
+  return `<div class="quest panel ${q.shrunk ? 'shrunk' : ''}"><div class="t">${esc(q.shrunk ? q.shrink || q.title + ' (15 min)' : q.title)}</div>
+    <div class="meta"><span class="cyan">+${xp} XP</span> &nbsp; <span class="red">${dmg} DMG</span>${q.shrunk ? ' &nbsp; <span class="green">SHRUNK</span>' : ''}${q.overdue ? ' &nbsp; <span class="amber">CARRIED OVER</span>' : ''}</div>
+    <div class="acts"><button class="btn good" data-act="q-done" data-id="${q.id}">DONE</button><button class="btn" data-act="q-shrink" data-id="${q.id}">${q.shrunk ? 'FULL' : 'SHRINK'}</button><button class="btn" data-act="q-defer" data-id="${q.id}">${img(E.shields() ? 'shield' : 'shieldBroken', 16)}DEFER</button><button class="btn sq" data-act="q-del" data-id="${q.id}" aria-label="Delete ${esc(q.title)}">X</button></div></div>`;
+}
+function phaseNow() { const h = new Date().getHours(); if (h < 4) return 'evening'; return D.PHASES.filter(p => h >= p.from).pop().id; }
+function addHtml() {
+  const a = UI.add; if (!a) return `<button class="btn block" data-act="add-open">+ ADD QUEST</button>`;
+  return `<div class="panel form"><h3>NEW QUEST</h3>
+    <label class="f">QUEST<input class="in" id="add-title" data-in="add" data-f="title" maxlength="140" value="${esc(a.title)}" placeholder="Email Prof about office hours" enterkeyhint="done"></label>
+    <label class="f">SHRUNK VERSION (OPTIONAL)<input class="in" id="add-shrink" data-in="add" data-f="shrink" maxlength="140" value="${esc(a.shrink)}" placeholder="Write one sentence of it" enterkeyhint="done"></label>
+    <div class="two"><label class="f">PHASE<select class="in" id="add-phase" data-in="add" data-f="phase">${D.PHASES.map(p => `<option value="${p.id}"${a.phase === p.id ? ' selected' : ''}>${p.name}</option>`).join('')}</select></label>
+    <label class="f">REWARD<select class="in" id="add-tier" data-in="add" data-f="tier">${Object.entries(D.TIERS).map(([k, t]) => `<option value="${k}"${a.tier === k ? ' selected' : ''}>${t.xp} XP</option>`).join('')}</select></label></div>
+    <button class="switch" role="switch" aria-checked="${a.repeat}" id="add-repeat" data-act="add-repeat"><span class="tog"></span>Repeat every day</button>
+    <div class="btns"><button class="btn good" data-act="add-save">ADD</button><button class="btn" data-act="add-close">CANCEL</button></div></div>`;
+}
+function learnHtml() {
+  const day = E.today(), h = H();
+  return `<div class="section"><h2>${img('scroll', 24)}LEARN QUEUE<span class="end">${E.counts().learn}/4</span></h2>
+    <div class="panel well" style="padding:6px 14px"><button class="switch" role="switch" aria-checked="${S().living}" id="lrm-all" data-act="living"><span class="tog"></span><span class="grow"><span class="head" style="font-size:13px">LIVING ROOM MODE</span><br><span class="small muted">PC closed: +25 XP, +10 DMG</span></span>${img('potion', 32)}</button>
+    <div class="row small" style="padding-bottom:9px"><span class="disc" role="img" aria-label="Discipline ${h.disc} of 3">${[0, 1, 2].map(i => `<i class="${i < h.disc ? 'on' : ''}"></i>`).join('')}</span><span class="muted">Fill 3: +10 HP, +30 gold</span></div></div>
+    ${D.CLASSES.map(c => {
+      const l = day.learn[c.id], locked = l.done && l.award && l.award.banked;
+      return `<div class="panel chip ${l.done ? 'done' : ''}" style="--c:${c.color}"><div class="top">${img(c.icon, 32)}<div class="grow"><div class="code">${esc(c.code)}</div><div class="small muted">${l.done ? `<span class="cyan">+${l.award ? l.award.xp : 0} XP</span>${locked ? ' banked' : ''}` : E.scheduled(c.id) ? `${esc(c.name)}, +${xpOf(30 + (l.living ? 25 : 0))} XP` : 'Not scheduled: bonus'}</div></div>
+        <button class="lrm" id="lrm-${c.id}" data-act="living" data-v="${c.id}" aria-pressed="${l.living}" aria-label="Living Room Mode for ${esc(c.code)}">${img('potion', 24)}</button>
+        <button class="check" id="chk-${c.id}" data-act="learn" data-v="${c.id}" aria-pressed="${l.done}" aria-label="${esc(c.code)} done"><i></i></button></div>
+      <div class="fields"><input class="in" id="tp-${c.id}" data-in="topic" data-v="${c.id}" maxlength="160" value="${esc(l.topic)}" placeholder="Topic: ${esc(c.hint.replace('e.g. ', ''))}" aria-label="${esc(c.code)} topic" enterkeyhint="done">
+      <input class="in" id="nt-${c.id}" data-in="note" data-v="${c.id}" maxlength="280" value="${esc(l.note)}" placeholder="What clicked?" aria-label="What clicked in ${esc(c.code)}" enterkeyhint="done"></div></div>`;
+    }).join('')}</div>`;
+}
+const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+function timerHtml() {
+  const t = S().timer;
+  let b;
+  if (!t) b = `<div class="seg">${[25, 45, 'custom'].map(m => `<button class="btn ${UI.mins === m ? 'on' : ''}" data-act="t-len" data-v="${m}" aria-pressed="${UI.mins === m}">${m === 'custom' ? 'CUSTOM' : m + ' MIN'}</button>`).join('')}</div>
+    ${UI.mins === 'custom' ? `<label class="f">MINUTES (10 TO 180)<input class="in" id="t-custom" data-in="custom" type="number" inputmode="numeric" min="10" max="180" value="${esc(UI.custom)}"></label>` : ''}
+    <button class="btn primary block" data-act="t-start">START SPRINT</button>`;
+  else { const l = E.timerLeft(); b = `<div class="timer"><span id="t-glass">${img('hourglass', 48)}</span><div class="grow"><div class="clock" id="t-clock" role="timer">${mmss(l)}</div></div></div><div class="meter"><i id="t-bar" style="width:calc((100% - 6px)*${(1 - l / t.total).toFixed(3)})"></i></div>
+    <div class="btns"><button class="btn" data-act="t-pause">${t.running ? 'PAUSE' : 'RESUME'}</button><button class="btn danger" data-act="t-drop">ABANDON</button></div>`; }
+  return `<div class="section"><h2>${img('hourglass', 24)}FOCUS SPRINT<span class="end">${E.today().sprints ? `${E.today().sprints} TODAY` : '+20 XP'}</span></h2><div class="panel form">${b}</div></div>`;
+}
+function saveHtml() {
+  const day = E.today(), h = H(), g = E.gate(), p = E.previewSave();
+  let label, sub, cls = '';
+  if (!day.saved) { label = 'LIGHT CAMPFIRE<small>'; sub = g.ok ? `SAVE DAY: ${h.loose} XP x ${fmtX(p.mult)}` : E.counts().quests ? 'ONE MORE QUEST' : '2 QUESTS, CLASS OR WORKOUT'; cls = g.ok ? 'ready' : ''; }
+  else if (h.loose) { label = 'STOKE THE FIRE<small>'; sub = `BANK ${h.loose} MORE XP`; cls = 'ready'; }
+  else { label = 'DAY SAVED<small>'; sub = 'You can stop here. See the recap.'; }
+  return `<div class="savebar"><button class="btn block fire ${day.saved && !h.loose ? 'good' : 'primary'} ${cls}" id="btn-save" data-act="save"${!day.saved && !g.ok ? ' aria-disabled="true"' : ''}>${img('camp', 32)}<span>${label}${sub}</small></span></button></div>`;
+}
+RENDER.camp = () => {
+  const day = E.today(), now = phaseNow(), w = E.weekOf();
+  return `<div class="camp-top"><div class="scene" id="scene-slot"><span class="tag">${nice(S().lastDay)}</span><span class="tag r">${w === 0 ? 'TRAINING CAMP' : w === 11 ? 'FINALS' : w === 12 ? 'OFF-SEASON' : 'WEEK ' + w}</span></div>${bossHtml()}${pillsHtml()}</div>${alertsHtml()}
+    <div class="section"><h2>${img('star', 24)}DAILY QUESTS<span class="end">${day.quests.filter(q => q.done).length}/${day.quests.length}</span></h2>
+    ${D.PHASES.map(p => {
+      const qs = day.quests.filter(q => q.phase === p.id), shut = UI.shut[p.id];
+      return `<div class="phase"><button class="phase-h ${p.id === now ? 'now' : ''}" id="ph-${p.id}" data-act="phase" data-v="${p.id}" aria-expanded="${!shut}">${img(p.icon, 20)}${p.name}${p.id === now ? ' (NOW)' : ''}<span class="n">${qs.filter(q => q.done).length}/${qs.length} ${shut ? '+' : '-'}</span></button>${shut ? '' : qs.map(questHtml).join('') || '<p class="muted">Nothing here today.</p>'}</div>`;
+    }).join('')}${addHtml()}</div>${learnHtml()}${timerHtml()}${saveHtml()}`;
+};
+
+/* ---------- TRAIN ---------- */
+const trainWeek = () => UI.week || Math.max(1, Math.min(10, E.weekOf()));
+const setLabel = (e, v) => v === 'neg' ? 'NEG' : v === 'max' ? 'MAX' : e === 'plank' ? v + 's' : v;
+function restHtml() {
+  if (UI.rest) return `<div class="panel rest-on form"><div class="timer"><span id="r-glass">${img('hourglass', 48)}</span><div class="grow"><h3 class="amber">REST</h3><div class="clock" id="r-clock" role="timer">${mmss(restLeft())}</div></div><button class="btn" data-act="r-stop">SKIP</button></div><div class="meter"><i id="r-bar" style="width:0"></i></div></div>`;
+  return `<div class="panel form"><h3>REST TIMER</h3><div class="seg">${[60, 75, 90].map(s => `<button class="btn" data-act="r-start" data-v="${s}">${s} SEC</button>`).join('')}</div></div>`;
+}
+RENDER.train = () => {
+  const w = trainWeek(), cur = E.weekOf(), p = D.PLAN[w - 1];
+  const texts = { push: p.pushText, pull: p.pullText, ohp: `15 lb, 3 x ${p.ohp[0]}`, plank: p.plank + ' seconds' };
+  const cards = D.SESSIONS.map(s => {
+    const x = E.session(w, s.id), ready = E.sessionReady(w, s.id);
+    return `<article class="panel" aria-label="Session ${s.id}"><div class="row">${img(x.done ? 'trophy' : 'dumbbell', 32)}<div class="grow"><h3 class="${x.done ? 'green' : 'amber'}">SESSION ${s.id}: ${s.name}</h3><p class="small muted">${x.done ? 'Cleared ' + nice(x.done) : esc(s.note)}</p></div></div>
+      ${s.order.map(e => { const all = x.sets[e].every(Boolean), v = e === 'plank' ? [p.plank] : p[e];
+        return `<div class="ex well"><div class="row">${img(D.EXERCISES[e].icon, 24)}<div class="grow"><h3>${D.EXERCISES[e].name}</h3><p class="small muted">${texts[e]}</p></div><button class="check" id="ex-${s.id}-${e}" data-act="ex" data-s="${s.id}" data-e="${e}" aria-pressed="${all}" aria-label="${D.EXERCISES[e].name} complete"${x.done ? ' aria-disabled="true"' : ''}><i></i></button></div>
+        ${v.length > 1 ? `<div class="sets">${v.map((r, i) => `<button class="set" id="set-${s.id}-${e}-${i}" data-act="set" data-s="${s.id}" data-e="${e}" data-i="${i}" aria-pressed="${x.sets[e][i]}" aria-label="Set ${i + 1}: ${setLabel(e, r)}">${setLabel(e, r)}</button>`).join('')}</div>` : ''}</div>`; }).join('')}
+      ${x.done ? `<button class="btn block" data-act="repeat" data-s="${s.id}">${x.done === S().lastDay ? 'DONE TODAY' : 'RUN IT AGAIN'}</button>` : `<button class="btn block big ${ready ? 'primary' : ''}" data-act="finish" data-s="${s.id}"${ready ? '' : ' aria-disabled="true"'}>FINISH SESSION</button><p class="small muted" style="text-align:center">+45 XP guaranteed crit, 40 boss damage</p>`}</article>`;
+  }).join('');
+  const prs = S().prs.slice(-4).reverse();
+  return `<h2>${img('dumbbell', 24)}10-WEEK PLAN<span class="end">WEEK ${w}</span></h2>
+    <div class="weeks">${D.PLAN.map((_, i) => `<button class="btn ${i + 1 === w ? 'on' : ''}" data-act="week" data-v="${i + 1}" aria-pressed="${i + 1 === w}" aria-label="Week ${i + 1}"><span class="${i + 1 === cur ? 'cur' : ''}">W${i + 1}</span><span class="pip">${D.SESSIONS.map(s => `<i class="${(S().sessions[`W${i + 1}-${s.id}`] || {}).done ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div>
+    ${restHtml()}<div class="cards" tabindex="-1">${cards}</div>
+    <div class="section"><h2>${img('crown', 24)}MAX-REP TEST</h2><div class="panel form"><div class="two">${['push', 'pull'].map(k => `<div class="form"><div><h3>${D.EXERCISES[k].name}</h3><p class="small muted">Best: <span class="gold">${E.bestPR(k)}</span></p></div><input class="in" id="pr-${k}" type="number" inputmode="numeric" min="1" max="999" placeholder="Reps" aria-label="${D.EXERCISES[k].name} reps"><button class="btn primary" data-act="pr" data-v="${k}">LOG</button></div>`).join('')}</div>
+      ${prs.length ? `<ul class="rows">${prs.map((x, i) => `<li><span>${nice(x.d)}: ${D.EXERCISES[x.k].name.toLowerCase()}</span><b class="${x.pr ? 'gold' : ''}">${x.r}${x.pr ? ' PR' : ''}</b>${i ? '' : '<button class="btn" data-act="pr-undo">UNDO</button>'}</li>`).join('')}</ul>` : '<p class="small muted">Baseline is 12 push-ups and 3 pull-ups. A new best pays +120 XP.</p>'}</div></div>`;
+};
+
+/* ---------- BINGO ---------- */
+const tileProg = i => { const t = S().bingo.tiles[i]; if (i === 12) return `${Math.min(30, H().saves)}/30`; return t.type === 'count' ? `${t.count}/${t.target}` : t.type === 'project' ? `${t.subs.filter(x => x.d).length}/${t.subs.length}` : E.tileDone(i) ? 'DONE' : ''; };
+RENDER.bingo = () => {
+  const b = E.bingoStats(), inLine = new Set(b.lines.flatMap(i => E.LINES[i])), f = E.focusIds(), tiles = S().bingo.tiles;
+  const tier = (n, ic, name, sub) => `<div class="well ${b.tier >= n ? 'on' : ''}">${img(b.tier >= n ? ic : 'trophyLocked', 40)}<br>${name}<br>${sub}</div>`;
+  return `<h2>${img('bingo', 24)}2027 BINGO<span class="end">${b.n}/25</span></h2>
+    <div class="tiers">${tier(1, 'trophyBronze', 'BRONZE', '5 tiles')}${tier(2, 'trophySilver', 'SILVER', '1 line')}${tier(3, 'trophy', 'GOLD', '2 lines / 15')}</div>
+    <div class="grid">${tiles.map((t, i) => `<button class="tile ${inLine.has(i) ? 'line' : E.tileDone(i) ? 'done' : ''} ${f.includes(i) ? 'focus' : ''} ${i === 12 ? 'free' : ''}" id="tile-${i}" data-act="tile" data-v="${i}" aria-label="${esc(t.title)}${tileProg(i) ? ', ' + tileProg(i) : ''}">${img(t.icon, 24)}<span class="l">${esc(t.short)}</span><span class="p">${tileProg(i)}</span>${f.includes(i) ? img('star', 16, 'st') : ''}</button>`).join('')}</div>
+    <div class="section"><h2>${img('star', 24)}FOCUS THIS WEEK<span class="end">${f.length}/2</span></h2>${f.length ? f.map(i => itemHtml(i)).join('') : '<p class="muted">Open a tile and star it. Pick up to 2 per week.</p>'}</div>
+    <div class="section"><button class="btn block" data-act="list-all" aria-expanded="${UI.listAll}">${UI.listAll ? 'HIDE' : 'SHOW'} FULL LIST</button>${UI.listAll ? tiles.map((_, i) => itemHtml(i)).join('') : ''}</div>`;
+};
+const itemHtml = i => { const t = S().bingo.tiles[i]; return `<button class="item panel" data-act="tile" data-v="${i}">${img(E.tileDone(i) ? 'trophy' : t.icon, 32)}<span class="grow">${esc(t.title)}</span><span style="font-size:13px" class="head ${E.tileDone(i) ? 'green' : 'muted'}">${tileProg(i)}</span></button>`; };
+function tileModal(i) {
+  let edit = false;
+  const m = openModal({ title: i === 12 ? 'FREE SPACE' : 'BINGO TILE', icon: S().bingo.tiles[i].icon, color: '#b07a1e', onClose: () => { const g = E.editTile(i, () => {}); render(); bingoReward(g); }, render: () => {
+    const t = S().bingo.tiles[i], done = E.tileDone(i), foc = E.focusIds().includes(i);
+    const starBtn = `<button class="btn block ${foc ? 'on' : ''}" data-act="focus" data-v="${i}" aria-pressed="${foc}">${img('star', 16)}${foc ? 'FOCUSED THIS WEEK' : 'FOCUS THIS WEEK'}</button>`;
+    if (i === 12) return `<p style="font-size:24px">30 Saved Days</p><div class="hpbar"><i style="width:calc((100% - 6px)*${Math.min(1, H().saves / 30)});background:var(--amber)"></i><span>${Math.min(30, H().saves)} / 30</span></div><p class="muted">Fills itself. Each lit campfire adds one.</p>${starBtn}`;
+    if (edit) return `<div class="form"><label class="f">GOAL<textarea class="in" id="te-title" data-in="tile" data-f="title" data-v="${i}" maxlength="160">${esc(t.title)}</textarea></label>
+      <label class="f">SHORT LABEL (14 MAX)<input class="in" id="te-short" data-in="tile" data-f="short" data-v="${i}" maxlength="14" value="${esc(t.short)}"></label>
+      <label class="f">TYPE<select class="in" id="te-type" data-in="tile" data-f="type" data-v="${i}">${[['once', 'One-off'], ['count', 'Counter'], ['project', 'Mini-project']].map(([v, n]) => `<option value="${v}"${t.type === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+      ${t.type === 'count' ? `<label class="f">TARGET<input class="in" id="te-target" data-in="tile" data-f="target" data-v="${i}" type="number" inputmode="numeric" min="1" max="9999" value="${t.target}"></label>` : ''}
+      <div class="icons" role="group" aria-label="Icon">${D.TILE_ICONS.map(n => `<button data-act="tile-icon" data-v="${i}" data-n="${n}" aria-pressed="${t.icon === n}" aria-label="${n}">${img(n, 24)}</button>`).join('')}</div>
+      <button class="btn good block" data-act="tile-edit">DONE EDITING</button></div>`;
+    let body = '';
+    if (t.type === 'once') body = `<button class="btn big block ${done ? '' : 'good'}" data-act="tile-once" data-v="${i}">${done ? 'MARK NOT DONE' : 'MARK COMPLETE'}</button>`;
+    if (t.type === 'count') body = `<div class="hpbar"><i style="width:calc((100% - 6px)*${Math.min(1, t.count / t.target)});background:var(--green)"></i><span>${t.count} / ${t.target}</span></div><div class="btns"><button class="btn big" data-act="tile-n" data-v="${i}" data-n="-1"${t.count ? '' : ' aria-disabled="true"'}>-1</button><button class="btn big good" data-act="tile-n" data-v="${i}" data-n="1">+1</button></div>`;
+    if (t.type === 'project') body = `<div class="form">${t.subs.map((x, j) => `<div class="row"><button class="check" data-act="sub" data-v="${i}" data-j="${j}" aria-pressed="${x.d}" aria-label="${esc(x.t || 'Step')} done"><i></i></button><input class="in grow" id="sub-${j}" data-in="sub" data-v="${i}" data-j="${j}" maxlength="100" value="${esc(x.t)}" aria-label="Step ${j + 1}"><button class="btn sq" data-act="sub-del" data-v="${i}" data-j="${j}" aria-label="Remove step">X</button></div>`).join('')}${t.subs.length < 20 ? `<button class="btn block" data-act="sub-add" data-v="${i}">+ ADD STEP</button>` : ''}</div>`;
+    return `<p style="font-size:25px;line-height:1.05">${esc(t.title)}</p>${done ? '<p class="green head" style="font-size:14px">COMPLETE</p>' : `<p class="muted small">${t.paid ? 'Reward already paid.' : 'Pays +100 XP and +50 gold. A line pays +300 XP and +150 gold.'}</p>`}${body}${starBtn}<button class="btn block" data-act="tile-edit">EDIT TILE</button>`;
+  } });
+  m.toggleEdit = () => { edit = !edit; m.refresh(); };
+}
+
+/* ---------- STATS ---------- */
+function lineChart(k, color) {
+  const base = { r: D.BASELINE[k], d: '' }, pts = [base, ...S().prs.filter(p => p.k === k).slice(-11)], W = 330, HH = 132, L = 30, R = 12, T = 18, B = 20;
+  const hi = Math.max(...pts.map(p => p.r)), lo = Math.min(...pts.map(p => p.r)), pad = Math.max(2, Math.ceil((hi - lo) * 0.25)), max = hi + pad, min = Math.max(0, lo - pad);
+  const x = i => Math.round((L + 14 + i * (W - L - R - 28) / Math.max(1, pts.length - 1)) / 3) * 3, y = v => Math.round((T + (HH - T - B) * (1 - (v - min) / (max - min))) / 3) * 3;
+  let g = '';
+  for (const v of [min, Math.round((min + max) / 2), max]) g += `<rect x="${L}" y="${y(v)}" width="${W - L - R}" height="1.5" fill="#262d42"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  let dots = '', line = '';
+  pts.forEach((p, i) => {
+    if (i) {
+      const x0 = x(i - 1), y0 = y(pts[i - 1].r), x1 = x(i), y1 = y(p.r), n = Math.max(1, Math.round(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / 3));
+      for (let s = 0; s < n; s++) line += `<rect x="${Math.round((x0 + (x1 - x0) * s / n) / 3) * 3 - 1.5}" y="${Math.round((y0 + (y1 - y0) * s / n) / 3) * 3 - 1.5}" width="3" height="3" fill="${color}" opacity=".75"/>`;
+    }
+    dots += `<rect x="${x(i) - 6}" y="${y(p.r) - 6}" width="12" height="12" fill="#090a12"/><rect x="${x(i) - 4.5}" y="${y(p.r) - 4.5}" width="9" height="9" fill="${p.pr ? '#ffd24c' : color}"/><rect x="${x(i) - 4.5}" y="${y(p.r) - 4.5}" width="3" height="3" fill="#fff"/><text class="v" x="${x(i)}" y="${y(p.r) - 10}" text-anchor="middle">${p.r}</text>`;
+    if (!i || i === pts.length - 1) dots += `<text x="${x(i)}" y="${HH - 3}" text-anchor="middle">${i ? `${+p.d.slice(5, 7)}/${+p.d.slice(8)}` : 'BASE'}</text>`;
+  });
+  return `<svg class="chart" viewBox="0 0 ${W} ${HH}" shape-rendering="crispEdges" role="img" aria-label="${D.EXERCISES[k].name} max: ${pts.map(p => p.r).join(', ')}">${g}${line}${dots}</svg>`;
+}
+const CATS = [['quest', 'QUESTS', '#ffae33'], ['learn', 'CLASSES', '#2de2e6'], ['train', 'TRAINING', '#4ce062'], ['bingo', 'BINGO', '#ffd24c'], ['boss', 'BOSSES', '#e83b4a'], ['focus', 'SPRINTS', '#b366ff'], ['chest', 'CHESTS', '#ff6229']];
+function catChart() {
+  const max = Math.max(1, ...CATS.map(c => S().cat[c[0]]));
+  return `<svg class="chart" viewBox="0 0 330 ${CATS.length * 24}" shape-rendering="crispEdges" role="img" aria-label="XP by category: ${CATS.map(c => `${c[1]} ${S().cat[c[0]]}`).join(', ')}">${CATS.map(([k, n, c], i) => { const v = S().cat[k], w = Math.round(v / max * 180 / 6) * 6; let bar = ''; for (let x = 0; x < w; x += 6) bar += `<rect x="${86 + x}" y="${i * 24 + 4}" width="5" height="14" fill="${c}"/>`; return `<text x="0" y="${i * 24 + 15}">${n}</text><rect x="84" y="${i * 24 + 2}" width="184" height="18" fill="#0a0d15"/>${bar}<text class="v" x="330" y="${i * 24 + 15}" text-anchor="end">${v}</text>`; }).join('')}</svg>`;
+}
+const CELL = { saved: '#2f9e48', cursedSave: '#7a3cc0', missed: '#a02a3a', rest: '#2b7f8f', ward: '#b58a22', safe: '#39425c' };
+function heatmap() {
+  const now = S().lastDay, from = E.addDays(E.mondayOf(now), -21);
+  let s = ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(d => `<span aria-hidden="true">${d}</span>`).join('');
+  for (let i = 0; i < 28; i++) {
+    const d = E.addDays(from, i), r = S().days[d], st = r ? r.saved ? (r.cursed ? 'cursedSave' : 'saved') : r.status : '', c = CELL[st];
+    s += `<div class="cell ${c ? '' : 'empty'} ${d === now ? 'now' : ''}"${c ? ` style="--b:${c}"` : ''} role="img" aria-label="${nice(d)}: ${{ saved: 'saved', cursedSave: 'saved while cursed', missed: 'missed', rest: 'rest day', ward: 'warded', safe: 'unsaved, safe mode' }[st] || (d > now ? 'ahead' : 'no record')}">${+d.slice(8)}</div>`;
+  }
+  return `<div class="heat">${s}</div><div class="legend">${[['saved', 'Saved'], ['cursedSave', 'Saved cursed'], ['missed', 'Missed'], ['rest', 'Rest'], ['ward', 'Warded'], ['safe', 'Safe']].map(([k, n]) => `<span><i style="--b:${CELL[k]}"></i>${n}</span>`).join('')}</div>`;
+}
+function notesHtml() {
+  const q = UI.find.trim().toLowerCase(), all = [];
+  Object.values(S().days).sort((a, b) => a.d < b.d ? 1 : -1).forEach(d => D.CLASSES.forEach(c => { const l = d.learn[c.id]; if (l && (l.note || l.done && l.topic)) all.push({ d: d.d, c, l }); }));
+  const hit = all.filter(x => !q || `${x.c.code} ${x.c.name} ${x.l.topic} ${x.l.note} ${nice(x.d)}`.toLowerCase().includes(q));
+  return hit.slice(0, 40).map(x => `<div class="log well">${img(x.c.icon, 24)}<div class="grow"><div class="d" style="color:${x.c.color}">${esc(x.c.code)} <span class="muted">${nice(x.d)}</span></div>${x.l.topic ? `<div>${esc(x.l.topic)}</div>` : ''}${x.l.note ? `<div class="gold">${esc(x.l.note)}</div>` : ''}</div></div>`).join('') + (hit.length > 40 ? `<p class="muted small">Showing 40 of ${hit.length}. Search to narrow it.</p>` : '') || `<p class="muted">${q ? 'No matches.' : 'Fill in "What clicked?" on a class and it lands here.'}</p>`;
+}
+RENDER.stats = () => {
+  const h = H(), saved = Object.values(S().days).filter(d => d.recap).sort((a, b) => a.d < b.d ? 1 : -1), slain = {};
+  S().trophies.forEach(t => { slain[t.id] = t; });
+  const extra = S().trophies.filter(t => !D.ENCOUNTERS.some(e => e.id === t.id)).slice(-8);
+  return `<div class="kpis"><div class="well"><b>${h.saves}</b>SAVED DAYS</div><div class="well"><b>${h.best}</b>BEST STREAK</div><div class="well"><b>${h.life}</b>TOTAL XP</div></div>
+    <div class="section"><h2>${img('lantern', 24)}SHRINE SHOP<span class="end gold">${h.gold} G</span></h2><div class="shop">${D.SHOP.map(it => { const st = E.shopState(it); return `<div class="panel it">${img(it.icon, 40)}<div class="grow"><h3>${it.name}</h3><p class="small muted">${it.desc}</p></div><button class="btn ${st.on ? 'on' : st.ok ? (st.owned ? '' : 'primary') : ''}" id="buy-${it.id}" data-act="buy" data-v="${it.id}"${st.ok ? '' : ' aria-disabled="true"'}>${st.owned ? st.on ? 'LIT' : 'LIGHT' : `${it.cost} G`}</button></div>`; }).join('')}</div></div>
+    <div class="section"><h2>${img('camp', 24)}LAST 28 DAYS</h2><div class="panel form">${heatmap()}</div></div>
+    <div class="section"><h2>${img('dumbbell', 24)}PUSH-UP MAX</h2><div class="panel">${lineChart('push', '#ff6229')}</div></div>
+    <div class="section"><h2>${img('pullbar', 24)}PULL-UP MAX</h2><div class="panel">${lineChart('pull', '#2de2e6')}</div></div>
+    <div class="section"><h2>${img('xp', 24)}XP BY SOURCE</h2><div class="panel">${catChart()}</div></div>
+    <div class="section"><h2>${img('trophy', 24)}BOSS SHELF<span class="end">${D.ENCOUNTERS.filter(e => slain[e.id]).length}/${D.ENCOUNTERS.length}</span></h2><div class="shelf">${D.ENCOUNTERS.map(e => `<div class="well ${slain[e.id] ? '' : 'no'}">${img('boss_' + e.sprite, 64)}<br>${slain[e.id] ? e.name : e.week === 11 ? 'FINALS' : 'WEEK ' + e.week}</div>`).join('')}${extra.map(t => `<div class="well">${img('boss_' + t.sprite, 64)}<br>${esc(t.name)}</div>`).join('')}</div></div>
+    <div class="section"><h2>${img('scroll', 24)}SAVE CHRONICLE</h2>${saved.slice(0, UI.logs).map(d => `<div class="log well">${img(d.chest ? 'chestOpen' : 'camp', 32)}<div class="grow"><div class="d">${nice(d.d)}${d.cursed ? ' <span class="violet">CURSED</span>' : ''}</div><div class="small muted">${plural(d.recap.quests, 'quest')}, ${d.recap.learn} ${d.recap.learn === 1 ? 'class' : 'classes'}, ${plural(d.workouts, 'workout')}, ${d.dmg} damage</div></div><div class="d cyan">+${d.recap.banked}<br><span class="amber">${img('flame', 16)}${d.recap.streak}</span></div></div>`).join('') || '<p class="muted">Light your first campfire to start the chronicle.</p>'}${saved.length > UI.logs ? '<button class="btn block" data-act="logs">SHOW MORE</button>' : ''}</div>
+    <div class="section"><h2>${img('bookIcon', 24)}WHAT CLICKED</h2><input class="in" id="find" data-in="find" type="search" value="${esc(UI.find)}" placeholder="Search notes and topics" aria-label="Search notes"><div class="section" id="notes">${notesHtml()}</div></div>`;
+};
+
+/* ---------- the campfire ritual ---------- */
+async function saveDay(el) {
+  const day = E.today(), g = E.gate();
+  if (UI.busy) return;
+  if (day.saved && !H().loose) { recap(null); return; }
+  if (!day.saved) {
+    if (!g.ok) { nope(el, g.msg); return; }
+    const left = day.quests.filter(q => q.core && !q.done).length + D.CLASSES.filter(c => E.scheduled(c.id) && !day.learn[c.id].done).length;
+    if (!E.fullClear() && !day.cut && left) {
+      const go = await ask('LIGHT IT NOW?', `${plural(left, 'daily task')} still open. Saving now is fine, but it skips the full-clear chest (+60 XP, +30 gold, +15 HP).`, 'LIGHT THE FIRE', { no: 'KEEP GOING', icon: 'camp' });
+      if (!go) return;
+    }
+  }
+  UI.busy = true;
+  const r = E.lightCampfire();
+  if (!r) { UI.busy = false; return; }
+  sfx('save'); win(4); burst(centre(el), SPARK, 44, 190); render();
+  if (r.stoke) { float(centre(el), `+${r.banked} BANKED`, 'cyan'); buzz(40); }
+  else { await banner('DAY SAVED', `${r.banked} XP banked at ${fmtX(r.mult)}`, { icon: 'camp', color: '#ffae33', buzz: [40, 60, 40, 60, 90] }); await recap(r).done; }
+  UI.busy = false;
+  if (r.relit) banner('FIRE RELIT!', 'Redemption complete. Back to 60 HP.', { icon: 'camp', color: '#4ce062', sound: 'save' });
+  if (r.levels.length) { win(3); levelBanner(r.before, r.after); }
+  bingoReward(r.bingo);
+}
+function levelBanner(from, to) {
+  const got = []; for (let l = from + 1; l <= to; l++) if (D.UNLOCKS[l]) got.push(D.UNLOCKS[l]);
+  return banner('LEVEL UP!', `Level ${to} ${E.rank(to)}${got.length ? `. New in camp: ${got.join(', ').toLowerCase()}` : ''}`, { icon: 'crown', sound: 'level', buzz: [30, 30, 30, 30, 100] });
+}
+function recap(r) {
+  const day = E.today(), rc = day.recap, c = E.counts(), row = (a, b, cls = '') => `<li><span>${a}</span><b class="${cls}">${b}</b></li>`;
+  const cv = document.createElement('canvas');
+  const m = openModal({ title: nice(S().lastDay), icon: 'camp', color: '#b05a1a', render: () => {
+    const rows = [];
+    if (r) {
+      rows.push(row('Loose XP earned', r.base, 'amber'), row('Flame multiplier', fmtX(r.mult)));
+      if (r.soul) rows.push(row('Dropped Soul reclaimed', '+' + r.soul, 'violet'));
+      rows.push(row('XP banked', '+' + (r.banked + (r.soul || 0)), 'cyan'));
+      if (r.chest) rows.push(row('Full-clear chest', `+${r.chest.gold} G${r.chest.hp ? `, +${r.chest.hp} HP` : ''}, +${r.chest.xp} XP`, 'gold'));
+      if (r.uncursed) rows.push(row('Curse', 'LIFTED', 'green'));
+      if (r.trial && !r.relit) rows.push(row('Redemption trial', `${r.trial}/2`, 'red'));
+    } else rows.push(row('XP banked', '+' + rc.banked, 'cyan'), row('Flame multiplier', fmtX(rc.mult)));
+    rows.push(row('Quests, classes, workouts', `${c.quests + c.shrunk}, ${c.learn}, ${c.workouts}`), row('Boss damage today', day.dmg, 'red'), row('Streak', plural(H().streak, 'day'), 'amber'), row('Level', H().level), row('HP', `${H().hp}/100`));
+    return `<div class="scene" id="recap-scene"></div><p class="stamp">SAVED</p><ul class="rows">${rows.join('')}</ul><div class="well" style="padding:12px"><h3 class="amber">FIRST UP TOMORROW</h3><p>${esc(E.tomorrowFirst())}</p></div><button class="btn primary big block" data-act="close">REST</button><p class="muted small" style="text-align:center">The day is closed. Nothing else is owed.</p>`;
+  } });
+  m.after = () => { const s = $('#recap-scene', m.el); s.append(cv); X.Diorama.attach(cv); };
+  m.after();
+  if (r && r.chest) setTimeout(() => { sfx('coin'); burst(centre(cv), SPARK, 40, 160); }, 500);
+  return m;
+}
+
+/* ---------- day rollover ---------- */
+async function syncDay() {
+  const t = E.gameDay();
+  if (t !== S().lastDay) { const ev = E.settle(t); render(true); await report(ev); }
+  if (E.checkArmed()) {
+    render();
+    await banner('WINTER HARDCORE', 'Stakes are live', { color: '#ff6229', icon: 'skull', sound: 'curse', buzz: [80, 60, 160] });
+    await openModal({ title: 'HARDCORE STAKES', icon: 'skull', color: '#b3401c', render: () => `<p>Winter quarter has started. From tonight:</p><ul class="rows"><li>Unsaved day<b class="red">-25 HP, Cursed</b></li><li>Loose XP<b class="red">40% drops</b></li><li>Boss alive at its deadline<b class="red">-15 HP, -50 XP</b></li><li>HP reaches 0<b class="red">Hollowed, -1 level</b></li></ul><p>Bad day? Shrink one quest, do 15 minutes and light the fire. That counts.</p><button class="btn primary big block" data-act="close">BEGIN WEEK 1</button>` }).done;
+  }
+}
+async function report(ev) {
+  if (!ev.length) return;
+  const has = t => ev.some(e => e.type === t), boss = ev.filter(e => e.type === 'boss');
+  if (has('hollow')) { shake(); flash('#e83b4a'); await banner('HOLLOWED', 'The fire went out', { color: '#e83b4a', icon: 'skull', sound: 'curse', buzz: [100, 60, 200] }); }
+  else if (has('miss')) { shake(); flash('#b366ff'); await banner('CURSED!', 'A day passed unsaved', { color: '#b366ff', icon: 'heartCursed', sound: 'curse', buzz: [80, 50, 140] }); }
+  if (boss.length) { shake(); flash('#e83b4a'); await banner('BOSS STRIKES!', boss[boss.length - 1].name, { color: '#e83b4a', icon: 'boss_' + boss[boss.length - 1].sprite, sound: 'damage' }); }
+  const line = e => {
+    const d = `<span class="muted">${nice(e.d)}</span><br>`;
+    if (e.type === 'miss' && e.n > 1) return [`<span class="muted">${nice(e.d)} to ${nice(e.to)}</span><br>Missed ${e.n} saves`, e.hp ? `-${e.hp} HP` : '', 'red'];
+    if (e.type === 'miss') return [d + 'Missed the save' + (e.streak ? `, ${e.streak}-day streak lost` : '') + (e.soul ? `<br><span class="violet">${e.soul} XP dropped as a Soul</span>` : '') + (e.shattered ? `<br><span class="red">Dropped Soul shattered: ${e.shattered} XP</span>` : ''), e.hp ? `-${e.hp} HP` : '', 'red'];
+    if (e.type === 'boss') return [d + `${esc(e.name)} struck`, [e.hp && `-${e.hp} HP`, e.xp && `-${e.xp} XP`].filter(Boolean).join('<br>'), 'red'];
+    if (e.type === 'hollow') return [d + `HP hit 0. Now level ${e.level}.`, 'HOLLOW', 'red'];
+    if (e.type === 'ward') return [d + 'Soul Ward absorbed the miss', 'SAFE', 'gold'];
+    return [d + 'Rest Shrine, no penalty', 'SAFE', 'green'];
+  };
+  const rows = []; let run = null;
+  for (const e of ev) {
+    const plain = e.type === 'miss' && !e.soul && !e.shattered && !e.streak;
+    if (plain && run) { run.n++; run.to = e.d; run.hp += e.hp; } else rows.push(plain ? run = { ...e, n: 1 } : e);
+    if (!plain) run = null;
+  }
+  const h = H(), day = E.today();
+  const next = h.hollow ? 'Save two days in a row to relight the fire at 60 HP.' : h.soul ? `Save today to reclaim ${Math.round(h.soul.xp * D.PENALTY.soulReclaim)} XP and lift the Curse.` : h.cursed && !day.saved ? 'Save today to lift the Curse.' : '';
+  await openModal({ title: 'WHILE YOU WERE AWAY', icon: has('miss') || boss.length ? 'soul' : 'tent', color: has('miss') || boss.length ? '#6a35a8' : undefined, render: () => `<ul class="rows">${rows.map(line).map(([a, b, c]) => `<li><span>${a}</span><b class="${c}">${b}</b></li>`).join('')}</ul>${next ? `<p>${next}</p>` : ''}<button class="btn primary big block" data-act="close">CONTINUE</button>` }).done;
+}
+
+/* ---------- settings ---------- */
+const standalone = () => navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+function installHtml() {
+  if (standalone()) return '';
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return `<div class="section"><h3 class="amber">INSTALL</h3>${UI.install ? '<button class="btn primary block" data-act="install">INSTALL APP</button>' : `<p>${ios ? 'In Safari, tap Share, then Add to Home Screen.' : 'Open the browser menu and choose Install app or Add to Home screen.'}</p>`}</div>`;
+}
+function settingsModal() {
+  const sw = (k, n, on, sub = '') => `<button class="switch" role="switch" id="sw-${k}" aria-checked="${on}" data-act="setting" data-v="${k}"><span class="tog"></span><span>${n}${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span></button>`;
+  openModal({ title: 'SETTINGS', icon: 'gear', render: () => {
+    const s = S().settings, hard = E.hardcore();
+    return `<div class="section"><h3 class="amber">STAKES</h3><div class="seg">${[['auto', 'AUTO'], ['safe', 'SAFE'], ['hard', 'HARDCORE']].map(([v, n]) => `<button class="btn ${s.stakes === v ? 'on' : ''}" data-act="stakes" data-v="${v}" aria-pressed="${s.stakes === v}">${n}</button>`).join('')}</div>
+      <p class="small muted">${s.stakes === 'auto' ? `Auto arms penalties on Jan 4 and rests them after Mar 19. Right now: <span class="${hard ? 'red' : 'green'}">${hard ? 'hardcore' : 'safe'}</span>.` : hard ? 'Penalties are on every day, starting tonight.' : 'No penalties at all.'}</p></div>
+    ${hard ? '' : `<div class="section"><h3 class="amber">TRAINING SANDBOX</h3><p class="small muted">Visual previews only. Your save is never touched.</p><div class="two">${[['dmg', 'TEST DAMAGE'], ['curse', 'CURSED'], ['hollow', 'HOLLOWED'], ['shield', 'SHIELD BREAK'], ['level', 'LEVEL UP'], ['boss', 'PREVIEW BOSS']].map(([v, n]) => `<button class="btn" data-act="sandbox" data-v="${v}">${n}</button>`).join('')}</div></div>`}
+    <div class="section"><h3 class="amber">CLASS DAYS</h3><p class="small muted">Classes on these days count toward the full-clear chest.</p>${D.CLASSES.map(c => `<div><p class="head" style="font-size:13px;color:${c.color};margin-bottom:6px">${esc(c.code)}</p><div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => { const on = S().schedule[c.id].includes(d); return `<button class="btn ${on ? 'on' : ''}" data-act="sched" data-v="${c.id}" data-n="${d}" aria-pressed="${on}" aria-label="${esc(c.code)} ${DAYN[d]}">${DAYN[d][0]}</button>`; }).join('')}</div></div>`).join('')}</div>
+    <div class="section"><h3 class="amber">DISPLAY AND SOUND</h3><div>${sw('crt', 'CRT scanlines', s.crt)}${sw('reduced', 'Reduced motion', s.reduced)}${sw('sound', 'Sound', !s.muted)}${navigator.vibrate ? sw('haptics', 'Vibration', s.haptics) : ''}</div></div>
+    <div class="section"><h3 class="amber">QUARTER WEEK</h3><select class="in" id="set-week" data-in="week" aria-label="Quarter week override"><option value="0">Auto (by date)</option>${D.ENCOUNTERS.map(e => `<option value="${e.week}"${s.week === e.week ? ' selected' : ''}>${e.week === 11 ? 'Finals' : 'Week ' + e.week}: ${e.name}</option>`).join('')}</select></div>
+    ${installHtml()}
+    <div class="section"><h3 class="amber">SAVE DATA</h3><p class="small muted">Stored only on this device. Export a backup every week or so.</p><div class="btns"><button class="btn" data-act="export">EXPORT</button><button class="btn" data-act="import">IMPORT</button></div><button class="btn block" data-act="restore">RESTORE DEFAULT QUESTS</button><button class="btn danger block" data-act="reset">RESET SAVE</button></div>`;
+  } });
+}
+function applySettings() {
+  const s = S().settings, c = document.documentElement.classList;
+  c.toggle('crt', s.crt); c.toggle('reduced', still()); A.setMuted(s.muted);
+}
+async function copyText(t, field) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) { field.focus(); field.select(); try { return document.execCommand('copy'); } catch (e2) { return false; } }
+}
+function exportModal() {
+  const json = E.exportJSON();
+  const m = openModal({ title: 'EXPORT SAVE', icon: 'chest', render: () => `<button class="btn primary block" data-act="dl">DOWNLOAD FILE</button><button class="btn block" data-act="copy">COPY TEXT</button><textarea class="in" id="ex-text" readonly aria-label="Save data">${esc(json)}</textarea>` });
+  m.json = json;
+}
+function importModal() {
+  openModal({ title: 'IMPORT SAVE', icon: 'chestOpen', render: () => `<label class="f">BACKUP FILE<input class="in" id="im-file" type="file" accept="application/json,.json,text/plain" data-in="file"></label><label class="f">OR PASTE TEXT<textarea class="in" id="im-text" spellcheck="false" autocapitalize="off"></textarea></label><button class="btn primary block" data-act="import-go">REPLACE CURRENT SAVE</button>` });
+}
+function bossPreview() {
+  let i = 0; const cv = document.createElement('canvas'), a = new X.BossActor(cv); cv.style.cssText = 'width:200px;height:200px';
+  const m = openModal({ title: 'BOSS PREVIEW', icon: 'skull', onClose: () => { UI.preview = null; }, render: () => `<div class="well" id="bp" style="display:grid;place-items:center;padding:12px"></div><p class="head" style="text-align:center">${D.ENCOUNTERS[i].name}<br><span class="small muted">${D.ENCOUNTERS[i].hp} HP</span></p><div class="btns"><button class="btn" data-act="bp" data-n="-1">PREV</button><button class="btn" data-act="bp" data-n="1">NEXT</button></div><div class="btns"><button class="btn danger" data-act="bp" data-v="hit">HIT</button><button class="btn primary" data-act="bp" data-v="kill">DEFEAT</button></div>` });
+  m.after = () => $('#bp', m.el).append(cv); m.after();
+  UI.preview = a; a.set(D.ENCOUNTERS[0].sprite, false);
+  m.step = n => { i = (i + n + D.ENCOUNTERS.length) % D.ENCOUNTERS.length; a.shards = null; a.set(D.ENCOUNTERS[i].sprite, false); m.refresh(); };
+  m.act = v => { if (a.dead) { a.shards = null; a.set(a.kind, false); return; } if (v === 'hit') { a.hit(); sfx('hit'); shake(); float(centre(cv), '-40', 'red'); } else { a.shatter(); sfx('bossDown'); shake(); burst(centre(cv), SPARK, 40, 170); } };
+}
+let fakeTimer = 0;
+function fake(over, ms = 5000) {
+  clearTimeout(fakeTimer); UI.fake = over; UI.tab = 'camp'; showTab(); $('#main').scrollTop = 0; render();
+  fakeTimer = setTimeout(() => { UI.fake = null; render(); }, ms);
+}
+function sandbox(v) {
+  if (E.hardcore()) return;
+  if (v === 'boss') { bossPreview(); return; }
+  while (top()) top().close();
+  const at = { x: innerWidth / 2, y: innerHeight / 2 };
+  if (v === 'dmg') { fake({ hp: 25 }); pain(at, 75, 0); }
+  if (v === 'curse') { fake({ cursed: true, hp: 75 }); shake(); flash('#b366ff'); banner('CURSED!', 'Preview only', { color: '#b366ff', icon: 'heartCursed', sound: 'curse' }); }
+  if (v === 'hollow') { fake({ hp: 0, hollow: { trial: 0 }, streak: 0 }); shake(); flash('#e83b4a'); banner('HOLLOWED', 'Preview only', { color: '#e83b4a', icon: 'skull', sound: 'curse' }); }
+  if (v === 'shield') { fake({ hp: 85 }); pain(at, 15, 20, 'shield'); banner('SHIELD BROKEN!', 'Preview only', { color: '#7fb5ff', icon: 'shieldBroken' }); }
+  if (v === 'level') { fake({ level: 7, streak: 7 }, 9000); win(3); banner('LEVEL UP!', 'Preview: the level 7 camp', { icon: 'crown', sound: 'level' }); }
+}
+
+/* ---------- actions: every data-act in the markup maps to one entry here ---------- */
+function showTab() { TABS.forEach(([id]) => { $('#tab-' + id).hidden = id !== UI.tab; }); }
+const tile = i => S().bingo.tiles[i];
+const refreshTop = () => { if (top()) top().refresh(); };
+function doTile(i, fn, el) { const at = centre(el), g = E.editTile(i, fn); refreshTop(); render(); bingoReward(g, at); }
+const restLeft = () => UI.rest ? Math.max(0, Math.ceil((UI.rest.endAt - Date.now()) / 1000)) : 0;
+const off = el => el.getAttribute('aria-disabled') === 'true';
+let lock = null;
+async function wake(on) {
+  try {
+    if (on && !lock && navigator.wakeLock && !document.hidden) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); }
+    if (!on && lock) { const l = lock; lock = null; await l.release(); }
+  } catch (e) { lock = null; }
+}
+const ACT = {
+  close: () => { sfx('tap'); if (top()) top().close(); },
+  answer: el => { sfx('tap'); top().close(el.dataset.v); },
+  tab: el => { UI.tab = el.dataset.v; sfx('tab'); showTab(); $('#main').scrollTop = 0; render(); },
+  mute: () => { const s = S().settings; s.muted = !s.muted; E.save(); applySettings(); renderHud(); if (!s.muted) sfx('chime'); },
+  settings: () => { sfx('open'); settingsModal(); },
+
+  phase: el => { UI.shut[el.dataset.v] = !UI.shut[el.dataset.v]; sfx('tap'); render(); },
+  'q-done': el => { const at = centre(el), r = E.completeQuest(el.dataset.id); render(); reward(r, at); },
+  'q-undo': el => { if (E.undoQuest(el.dataset.id)) { sfx('undo'); render(); } },
+  'q-shrink': el => { E.shrinkQuest(el.dataset.id); sfx('tap'); render(); },
+  'q-defer': async el => {
+    const id = el.dataset.id, at = centre(el);
+    if (!E.shields()) {
+      const q = E.today().quests.find(x => x.id === id), hard = E.hardcore();
+      const v = await ask('NO SHIELDS LEFT', hard ? 'Deferring now is a Shield Break: -15 HP, -20 XP, and tomorrow\'s flame multiplier drops to 1.0x.' : 'In hardcore this would cost 15 HP, 20 XP and tomorrow\'s multiplier. Safe mode takes nothing.', 'BREAK THE SHIELD', { danger: true, icon: 'shieldBroken', alt: q && !q.shrunk ? 'SHRINK IT INSTEAD' : '' });
+      if (v === 'alt') { E.shrinkQuest(id); render(); return; }
+      if (v !== 'yes') return;
+    }
+    const r = E.deferQuest(id); if (!r) return;
+    render();
+    if (!r.broke) { sfx('defer'); buzz(25); float(at, 'DEFERRED', 'gold'); toast(`${img('shield', 16)}Moved to tomorrow. ${plural(E.shields(), 'Shield')} left.`); return; }
+    pain(at, r.hp, r.xp, 'shield');
+    banner('SHIELD BROKEN!', r.safe ? 'Safe mode: no damage taken' : [r.hp && `-${r.hp} HP`, r.xp && `-${r.xp} XP`, '1.0x tomorrow'].filter(Boolean).join(', '), { color: '#7fb5ff', icon: 'shieldBroken' });
+    if (r.hollow) banner('HOLLOWED', `The fire went out. Level ${H().level}.`, { color: '#e83b4a', icon: 'skull', sound: 'curse', buzz: [100, 60, 200] });
+  },
+  'q-del': async el => {
+    const q = E.today().quests.find(x => x.id === el.dataset.id); if (!q) return;
+    const v = q.core ? await ask('DELETE DAILY QUEST?', `"${esc(q.title)}"<br><br>Deleting a daily gives up today's full-clear chest.`, 'JUST TODAY', { alt: 'EVERY DAY', danger: true }) : await ask('DELETE QUEST?', `"${esc(q.title)}"`, 'DELETE', { danger: true });
+    if (v) { E.deleteQuest(q.id, v === 'alt'); sfx('undo'); render(); }
+  },
+  'add-open': () => { UI.add = { title: '', shrink: '', phase: phaseNow(), tier: 'M', repeat: false }; sfx('open'); render(); $('#add-title').focus(); },
+  'add-close': () => { UI.add = null; sfx('tap'); render(); },
+  'add-repeat': () => { UI.add.repeat = !UI.add.repeat; sfx('tap'); render(); },
+  'add-save': () => { if (!UI.add.title.trim()) { nope($('#add-title'), 'Give the quest a name first.'); $('#add-title').focus(); return; } E.addQuest(UI.add); UI.shut[UI.add.phase] = false; UI.add = null; sfx('chime'); toast(`${img('star', 16)}Quest added.`); render(); },
+
+  living: el => {
+    const v = E.toggleLiving(el.dataset.v);
+    if (v === null) { nope(el, 'Already finished. Undo the class to change it.'); return; }
+    sfx(v ? 'living' : 'livingOff'); buzz(v ? 30 : 12); if (v) burst(centre(el), ['#b366ff', '#e0bfff', '#6a35a8'], 16, 90); render();
+  },
+  learn: el => {
+    const id = el.dataset.v, at = centre(el);
+    if (E.today().learn[id].done) { if (E.undoLearn(id)) { sfx('undo'); render(); } else nope(el, 'Already banked by the campfire.'); return; }
+    const r = E.completeLearn(id); render(); reward(r, at, r.living ? 'living' : 'chime');
+    if (r.all) banner('ALL FOUR CLASSES!', 'Guaranteed critical hit', { icon: 'crown', color: '#2de2e6' });
+    if (r.discipline) banner('DISCIPLINE FULL!', `${r.a.heal ? `+${r.a.heal} HP, ` : ''}+30 gold`, { icon: 'potion', color: '#b366ff', sound: 'living' });
+  },
+
+  't-len': el => { UI.mins = el.dataset.v === 'custom' ? 'custom' : +el.dataset.v; sfx('tap'); render(); },
+  't-start': el => { const m = UI.mins === 'custom' ? Math.floor(+UI.custom) : UI.mins; if (!(m >= 10 && m <= 180)) { nope(el, 'Pick 10 to 180 minutes.'); return; } E.startTimer(m); wake(true); sfx('timer'); render(); },
+  't-pause': () => { E.pauseTimer(); wake(!!S().timer.running); sfx('tap'); render(); },
+  't-drop': async () => { if (await ask('ABANDON SPRINT?', 'No penalty, but no XP either.', 'ABANDON', { no: 'KEEP GOING', danger: true, icon: 'hourglass' })) { E.dropTimer(); wake(false); sfx('undo'); render(); } },
+  save: el => saveDay(el),
+  quarter: async el => {
+    const q = E.quarterStats(), r = E.claimQuarter(); if (!r) return;
+    burst(centre(el), SPARK, 50, 200); win(4); render(); await banner('QUARTER CLEAR!', `+${r.xp} XP, +${r.gold} gold`, { icon: 'chestOpen', sound: 'bossDown', buzz: [60, 60, 200] });
+    openModal({ title: 'WINTER 2027', icon: 'chestOpen', color: '#b07a1e', render: () => `<ul class="rows">${[['Days saved', q.saved], ['Days missed', q.missed], ['Quests done', q.quests], ['Classes logged', q.learn], ['Workouts', q.workouts], ['Bosses slain', q.bosses], ['XP earned', q.xp], ['Best push-ups', q.push], ['Best pull-ups', q.pull]].map(([a, b]) => `<li><span>${a}</span><b class="gold">${b}</b></li>`).join('')}</ul><button class="btn primary big block" data-act="close">SPRING AWAITS</button>` });
+  },
+
+  week: el => { UI.week = +el.dataset.v; UI.card = 0; sfx('tab'); render(); },
+  set: el => { const { s, e, i } = el.dataset, v = E.toggleSet(trainWeek(), s, e, +i); if (v === null) { nope(el, 'Session already cleared.'); return; } sfx(v ? 'tick' : 'undo'); buzz(15); render(); },
+  ex: el => { const v = E.toggleExercise(trainWeek(), el.dataset.s, el.dataset.e); if (v === null) { nope(el, 'Session already cleared.'); return; } sfx(v ? 'chime' : 'undo'); buzz(15); render(); },
+  finish: el => { const at = centre(el), r = E.finishSession(trainWeek(), el.dataset.s); if (!r) { nope(el, 'Check off every exercise first.'); return; } render(); reward(r, at); banner('SESSION CLEAR!', `CRIT +${r.a.xp} XP${r.a.dmg ? `, ${r.a.dmg} boss damage` : ''}`, { icon: 'dumbbell', color: '#4ce062' }); },
+  repeat: el => { if (E.repeatSession(trainWeek(), el.dataset.s)) { sfx('open'); render(); } else nope(el, 'Cleared today. Repeat it from tomorrow.'); },
+  pr: el => {
+    const f = $('#pr-' + el.dataset.v), at = centre(el), r = E.logPR(el.dataset.v, f.value);
+    if (!r) { nope(f, 'Enter your reps first.'); return; }
+    f.value = ''; render();
+    if (r.isPR) { reward(r, at, 'crit'); win(3); banner('PR SLAYED!', `${E.bestPR(el.dataset.v)} ${el.dataset.v === 'push' ? 'push-ups' : 'pull-ups'}, up from ${r.old}. +${r.a.xp} XP`, { icon: 'crown', sound: 'level', buzz: [40, 40, 120] }); }
+    else { sfx('chime'); toast(`Logged. Your best is still ${r.old}.`); }
+  },
+  'pr-undo': () => { if (E.undoPR()) { sfx('undo'); render(); } },
+  'r-start': el => { const s = +el.dataset.v; UI.rest = { total: s, endAt: Date.now() + s * 1000 }; wake(true); sfx('timer'); render(); },
+  'r-stop': () => { UI.rest = null; if (!S().timer) wake(false); sfx('tap'); render(); },
+
+  tile: el => { sfx('open'); tileModal(+el.dataset.v); },
+  'list-all': () => { UI.listAll = !UI.listAll; sfx('tap'); render(); },
+  'tile-edit': () => { sfx('tap'); const m = top(); m.toggleEdit(); render(); },
+  'tile-icon': el => { tile(+el.dataset.v).icon = el.dataset.n; E.save(); sfx('tap'); refreshTop(); },
+  'tile-once': el => { const was = tile(+el.dataset.v).done; if (was) sfx('undo'); doTile(+el.dataset.v, t => { t.done = !was; }, el); },
+  'tile-n': el => { if (off(el)) { nope(el); return; } const n = +el.dataset.n; sfx(n > 0 ? 'chime' : 'undo'); buzz(12); doTile(+el.dataset.v, t => { t.count = Math.max(0, Math.min(9999, t.count + n)); }, el); },
+  sub: el => { const j = +el.dataset.j; sfx(tile(+el.dataset.v).subs[j].d ? 'undo' : 'chime'); doTile(+el.dataset.v, t => { t.subs[j].d = !t.subs[j].d; }, el); },
+  'sub-add': el => { const t = tile(+el.dataset.v); t.subs.push({ t: '', d: false }); E.save(); sfx('tap'); refreshTop(); const f = $('#sub-' + (t.subs.length - 1)); if (f) f.focus(); },
+  'sub-del': el => { const t = tile(+el.dataset.v); t.subs.splice(+el.dataset.j, 1); E.save(); sfx('undo'); refreshTop(); },
+  focus: el => { if (!E.toggleFocus(+el.dataset.v)) { nope(el, 'Two focus tiles already. Unstar one first.'); return; } sfx('coin'); refreshTop(); render(); },
+
+  buy: el => {
+    const at = centre(el), r = E.buy(el.dataset.v); if (!r) return;
+    if (r.fail) { nope(el, { 'NEED GOLD': 'Not enough gold yet.', 'HP FULL': 'HP is already full.', 'MAX 4': 'You can hold 4 Shields at most.', 'MAX 3': 'You can hold 3 Wards at most.', HOLLOWED: 'Tonics do nothing while Hollowed. Finish the trial.' }[r.fail]); return; }
+    render(); sfx(r.equip ? 'living' : 'coin'); buzz(25); burst(at, SPARK, 18, 90);
+    if (r.heal) float(at, `+${r.heal} HP`, 'green'); else if (!r.equip) float(at, `-${r.it.cost} G`, 'gold');
+  },
+  logs: () => { UI.logs += 14; sfx('tap'); render(); },
+
+  stakes: el => { S().settings.stakes = el.dataset.v; E.save(); sfx('tap'); render(); refreshTop(); },
+  setting: el => { const k = el.dataset.v, s = S().settings; if (k === 'sound') s.muted = !s.muted; else s[k] = !s[k]; E.save(); applySettings(); sfx('tap'); if (k === 'haptics') buzz(30); renderHud(); refreshTop(); },
+  sched: el => { const l = S().schedule[el.dataset.v], n = +el.dataset.n, i = l.indexOf(n); if (i < 0) l.push(n); else l.splice(i, 1); E.save(); sfx('tap'); refreshTop(); render(); },
+  sandbox: el => sandbox(el.dataset.v),
+  bp: el => { const m = top(); if (el.dataset.n) { sfx('tab'); m.step(+el.dataset.n); } else m.act(el.dataset.v); },
+  restore: () => { E.restoreQuests(); sfx('chime'); toast('Default quests are back from tomorrow.'); },
+  install: async () => { const p = UI.install; if (!p) return; UI.install = null; p.prompt(); await p.userChoice; refreshTop(); },
+  export: () => { sfx('open'); exportModal(); },
+  import: () => { sfx('open'); importModal(); },
+  dl: () => { const a = document.createElement('a'), u = URL.createObjectURL(new Blob([top().json], { type: 'application/json' })); a.href = u; a.download = `quest-log-${S().lastDay}.json`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 10000); sfx('coin'); toast('Backup file created.'); },
+  copy: async () => { const ok = await copyText(top().json, $('#ex-text')); sfx(ok ? 'coin' : 'error'); toast(ok ? 'Copied.' : 'Copy was blocked. Select the text and copy it by hand.', { bad: !ok }); },
+  'import-go': async el => {
+    const text = $('#im-text').value.trim(); if (!text) { nope(el, 'Choose a file or paste a backup first.'); return; }
+    if (!await ask('REPLACE SAVE?', 'The backup overwrites everything on this device.', 'REPLACE', { danger: true })) return;
+    const r = E.importJSON(text); if (r.error) { nope(el, r.error); return; }
+    while (top()) top().close();
+    applySettings(); render(); sfx('level'); toast('Save restored.'); syncDay();
+  },
+  reset: async () => {
+    if (!await ask('RESET SAVE?', 'Level, streak, workouts, bingo and notes will be erased.', 'CONTINUE', { danger: true, icon: 'skull' })) return;
+    if (!await ask('LAST CHANCE', 'There is no undo. Export first if you might want this back.', 'ERASE EVERYTHING', { danger: true, icon: 'skull' })) return;
+    while (top()) top().close();
+    E.reset(); Object.assign(UI, { tab: 'camp', week: 0, card: 0, add: null, rest: null, find: '' }); wake(false); applySettings(); showTab(); render(); sfx('curse'); intro();
+  },
+  update: () => { UI.updating = true; if (UI.waiting) UI.waiting.postMessage('SKIP_WAITING'); }
+};
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const f = ACT[el.dataset.act]; if (f) f(el, e);
+});
+
+const IN = {
+  add: el => { UI.add[el.dataset.f] = el.value; },
+  topic: el => E.setLearnText(el.dataset.v, 'topic', el.value),
+  note: el => E.setLearnText(el.dataset.v, 'note', el.value),
+  custom: el => { UI.custom = el.value; },
+  find: el => { UI.find = el.value; $('#notes').innerHTML = notesHtml(); },
+  tile: el => {
+    const t = tile(+el.dataset.v), f = el.dataset.f;
+    if (f === 'target') t.target = Math.max(1, Math.min(9999, Math.floor(+el.value) || 1));
+    else if (f === 'type') { t.type = el.value; refreshTop(); }
+    else if (el.value.trim()) t[f] = el.value;
+    E.save();
+  },
+  sub: el => { tile(+el.dataset.v).subs[+el.dataset.j].t = el.value; E.save(); },
+  week: el => { S().settings.week = +el.value; UI.week = 0; E.save(); sfx('tap'); render(); },
+  file: async el => { const f = el.files[0]; if (!f) return; if (f.size > 2e7) { nope(el, 'That file is too large.'); return; } $('#im-text').value = await f.text(); sfx('tap'); }
+};
+document.addEventListener('input', e => { const f = IN[e.target.dataset && e.target.dataset.in]; if (f) f(e.target); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+  if (e.target.id === 'add-title' || e.target.id === 'add-shrink') ACT['add-save'](); else e.target.blur();
+});
+document.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('cards')) UI.card = Math.round(e.target.scrollLeft / (e.target.firstElementChild.offsetWidth + 15)); }, true);
+
+/* ---------- clocks and the frame loop ---------- */
+function tick() {
+  const t = S().timer;
+  if (t) {
+    const l = E.timerLeft();
+    if (t.running && l <= 0) {
+      const r = E.finishTimer(); wake(false); render();
+      reward(r, centre($('#btn-save'))); banner('SPRINT COMPLETE!', `+${r.a.xp} XP. Stand up, drink water.`, { icon: 'hourglass', color: '#2de2e6', sound: 'timer', buzz: [100, 60, 100, 60, 200] });
+    } else if ($('#t-clock')) { $('#t-clock').textContent = mmss(l); $('#t-bar').style.width = `calc((100% - 6px)*${(1 - l / t.total).toFixed(3)})`; if (t.running) $('#t-glass img').src = X.url(l % 2 ? 'hourglass2' : 'hourglass'); }
+  }
+  if (UI.rest) {
+    const l = restLeft();
+    if (!l) { UI.rest = null; if (!S().timer) wake(false); sfx('timer'); buzz([80, 50, 80]); toast(`${img('dumbbell', 16)}Rest over. Next set.`); if (UI.tab === 'train') render(); }
+    else if ($('#r-clock')) { if (l <= 3 && $('#r-clock').textContent !== mmss(l)) sfx('tick'); $('#r-clock').textContent = mmss(l); $('#r-bar').style.width = `calc((100% - 6px)*${(1 - l / UI.rest.total).toFixed(3)})`; $('#r-glass img').src = X.url(l % 2 ? 'hourglass2' : 'hourglass'); }
+  }
+}
+const dust = $('#dust'), dctx = dust.getContext('2d'); let motes = [];
+function sizeDust() { dust.width = Math.ceil(innerWidth / 3); dust.height = Math.ceil(innerHeight / 3); motes = Array.from({ length: Math.min(46, Math.round(dust.width * dust.height / 900)) }, () => ({ x: Math.random() * dust.width, y: Math.random() * dust.height, v: 1.5 + Math.random() * 5, p: Math.random() * 6.28, hot: Math.random() < 0.4 })); }
+function drawDust(t, dt) {
+  dctx.clearRect(0, 0, dust.width, dust.height);
+  const cold = view().cursed;
+  motes.forEach(m => {
+    m.y += (cold ? m.v : -m.v) * dt; if (m.y < -2) m.y = dust.height; if (m.y > dust.height + 2) m.y = 0;
+    dctx.globalAlpha = 0.25 + 0.3 * Math.sin(t * 1.4 + m.p) ** 2;
+    dctx.fillStyle = m.hot ? (cold ? '#b366ff' : '#ff9a3d') : '#5f8f9e';
+    dctx.fillRect(Math.round(m.x + Math.sin(t * 0.7 + m.p) * 3), Math.round(m.y), 1, 1);
+  });
+}
+let last = 0;
+function frame(ms) {
+  requestAnimationFrame(frame);
+  if (document.hidden || ms - last < 78) return;
+  const t = ms / 1000, dt = Math.min(0.2, (ms - last) / 1000), q = still(); last = ms;
+  X.Diorama.tick(t, q);
+  if (UI.tab === 'camp') actor.draw(t, q);
+  if (UI.preview) UI.preview.draw(t, q);
+  const h = view(), m = moodOf(h), f = q ? 0 : Math.floor(t * 1.7) % 2, c = avatar.getContext('2d');
+  c.clearRect(0, 0, 24, 24);
+  c.drawImage(X.canvasOf(t < UI.winUntil ? (Math.floor(t * 5) % 2 && !q ? 'heroWin1' : 'heroWin') : m === 'hurt' ? 'heroHurt' + f : m === 'cursed' ? 'heroCursed' + f : 'hero' + f), 0, 0);
+  if (!q) drawDust(t, dt); else dctx.clearRect(0, 0, dust.width, dust.height);
+}
+
+/* ---------- boot ---------- */
+async function intro() {
+  if (S().flags.intro) return;
+  await openModal({ title: 'QUEST LOG 2027', icon: 'camp', color: '#b05a1a', render: () => `<ul class="rows" style="text-align:left"><li><span>Finish quests, classes and workouts. The XP stays <span class="amber">loose</span>.</span></li><li><span>Light the campfire to bank it and close the day. After midnight still counts until 4 AM.</span></li><li><span>${E.hardcore() ? 'Penalties are live: an unsaved day costs 25 HP.' : 'Penalties stay off until Jan 4. Test everything.'}</span></li><li><span>Classes start as Mon to Fri. Set your real days in Settings.</span></li></ul><button class="btn primary big block" data-act="close">ENTER CAMP</button>` }).done;
+  S().flags.intro = true; E.save();
+}
+function serviceWorker() {
+  if (!('serviceWorker' in navigator) || !/^http/.test(location.protocol)) return;
+  const offer = w => { UI.waiting = w; toast('<span>New version ready.</span><button class="btn primary" data-act="update">UPDATE</button>', { keep: true }); };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (UI.updating) location.reload(); });
+  navigator.serviceWorker.register('./sw.js').then(reg => {
+    if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+    reg.addEventListener('updatefound', () => { const w = reg.installing; if (w) w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w); }); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => { /* the app still works online */ });
+}
+async function boot() {
+  document.body.style.backgroundImage = `url(${X.texture('brick')})`;
+  document.documentElement.style.setProperty('--tx', `url(${X.texture('panel')})`);
+  const blocked = () => toast('This browser is blocking storage. Progress will be lost when you close the page.', { bad: true, ms: 9000 });
+  E.onEmit(blocked);
+  E.load(E.gameDay());
+  applySettings(); sizeDust();
+  const target = E.gameDay(), ev = target !== S().lastDay ? E.settle(target) : [];
+  showTab(); render(); E.save();
+  if (E.memoryOnly) blocked();
+  requestAnimationFrame(frame);
+  setInterval(tick, 500); setInterval(() => { if (!document.hidden) syncDay(); }, 30000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (S().timer && S().timer.running) wake(true); tick(); syncDay(); });
+  addEventListener('resize', () => { sizeDust(); X.Diorama.fit(campCanvas); const c = $('#recap-scene canvas'); if (c) X.Diorama.fit(c); });
+  addEventListener('storage', e => { if (e.key === E.KEY) { E.load(E.gameDay()); applySettings(); render(true); } });
+  if (mq.addEventListener) mq.addEventListener('change', applySettings);
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); UI.install = e; });
+  addEventListener('appinstalled', () => { UI.install = null; });
+  if (standalone() && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if (S().timer && S().timer.running) wake(true);
+  serviceWorker();
+  await intro();
+  await report(ev);
+  await syncDay();
+}
+boot();
+})();
