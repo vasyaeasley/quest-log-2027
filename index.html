@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Quest Log 2027</title>
 <meta name="description" content="A pixel-RPG quest log for studying, strength training and saving the day by the campfire.">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com https://api.github.com; object-src 'none'; base-uri 'self'">
 <meta name="theme-color" content="#0b0d14">
 <meta name="color-scheme" content="dark">
 <meta name="format-detection" content="telephone=no">
@@ -24,6 +24,7 @@
 <script defer src="./sprites.js"></script>
 <script defer src="./audio.js"></script>
 <script defer src="./data.js"></script>
+<script defer src="./sync.js"></script>
 <script defer src="./app.js"></script>
 </head>
 <body>
@@ -49,6 +50,6 @@
 <div id="toasts" role="status" aria-live="polite"></div>
 <div id="crt" aria-hidden="true"></div>
 
-<noscript><p style="padding:24px;color:#f2ede0;font:16px monospace">Quest Log 2027 needs JavaScript to run. Everything stays on this device.</p></noscript>
+<noscript><p style="padding:24px;color:#f2ede0;font:16px monospace">Quest Log 2027 needs JavaScript to run.</p></noscript>
 </body>
 </html>

@@ -1,9 +1,9 @@
 /* QUEST LOG 2027 - offline-first service worker.
  * Bump VERSION on every deploy: that is what tells installed phones to update. */
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const PREFIX = 'questlog-'; /* github.io origins are shared, so only ever touch caches with this prefix */
 const SHELL = `${PREFIX}shell-${VERSION}`, FONTS = 'questlog-fonts-v2';
-const FILES = ['./', './index.html', './styles.css', './sprites.js', './audio.js', './data.js', './app.js', './manifest.json', './sw.js',
+const FILES = ['./', './index.html', './styles.css', './sprites.js', './audio.js', './data.js', './sync.js', './app.js', './manifest.json', './sw.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-192.png', './icons/maskable-512.png',
   './icons/apple-touch-icon-180.png', './icons/favicon-32.png', './icons/icon.svg'];
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=Silkscreen:wght@400;700&family=VT323&display=swap';
@@ -63,6 +63,7 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
+  if (url.hostname === 'api.github.com') return;
   if (isFont(url)) event.respondWith(fontFirst(request));
   else if (url.href.startsWith(self.registration.scope)) event.respondWith(shellFirst(request));
 });

@@ -1,0 +1,250 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+global.window = global;
+require('../data.js');
+require('../sync.js');
+require('../app.js');
+const E = QuestEngine, Q = QuestSync, day = '2027-01-06';
+const file = 'quest-log-2027-sync.json', token = 'test-only-gist-credential';
+const credentials = 'quest2027_sync_v1', baseline = 'quest2027_sync_base_v1';
+function device(state) {
+  const data = new Map();
+  if (state) data.set(E.KEY, JSON.stringify(state));
+  const storage = {
+    getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: k => data.delete(k)
+  };
+  return storage;
+}
+function use(storage = device()) {
+  global.localStorage = storage;
+  E.load(day); E.today(); E.bossAt(); E.save();
+  return storage;
+}
+const copy = () => JSON.parse(E.exportJSON()).state;
+const run = () => E.logActivity({ kind: 'run', type: 'FULL RUN', miles: 3.1 });
+
+test('two devices converge after offline Learn vs. workout + run, preserving credentials outside game data', async () => {
+  let gist;
+  const calls = [];
+  const request = async (url, options) => {
+    const { method, headers, body } = options;
+    assert.equal(headers.Authorization, `Bearer ${token}`);
+    assert.equal(headers.Accept, 'application/vnd.github+json');
+    assert.equal(headers['X-GitHub-Api-Version'], '2026-03-10');
+    assert.ok(!url.includes(token) && !body?.includes(token));
+    calls.push(method);
+    if (body) {
+      const change = JSON.parse(body);
+      gist = { ...gist, ...change, id: 'abc123', updated_at: String(calls.length) };
+      assert.equal(gist.description, 'Quest Log 2027 Sync');
+      assert.equal(gist.public, false);
+      assert.equal(JSON.parse(change.files[file].content).v, 2);
+    }
+    return { ok: true, json: async () => url.endsWith('?per_page=100') ? (gist ? [gist] : []) : gist };
+  };
+  const mac = use(), a = Q.create(E, mac, () => {}, request);
+  E.S.settings.muted = true; E.save();
+  assert.ok(await a.sync({ token, gistId: '' }));
+  const phone = use(), b = Q.create(E, phone, () => {}, request);
+  const phoneId = E.S.syncMeta.deviceId;
+  assert.ok(await b.sync({ token, gistId: '' }));
+  assert.deepEqual(calls, ['GET', 'POST', 'GET', 'GET']);
+  assert.equal(E.S.syncMeta.deviceId, phoneId);
+  assert.ok(E.S.settings.muted && b.info.auto);
+  assert.equal(b.pull(), undefined);
+  const s = E.session(1, 'P');
+  E.setActual(1, 'P', 'incline', 0, 'lb', 35);
+  E.setActual(1, 'P', 'incline', 0, 'reps', 8);
+  for (const key in s.sets) E.toggleExercise(1, 'P', key);
+  E.finishSession(1, 'P'); run();
+  const gym = copy();
+  use(mac);
+  E.setLearnText('chem', 'note', 'Reaction rate'); E.completeLearn('chem');
+  const study = copy();
+  assert.ok(await a.sync());
+  use(phone);
+  assert.ok(await b.sync());
+  use(mac);
+  assert.ok(await a.sync());
+  const merged = copy();
+  assert.equal(merged.days[day].learn.chem.note, 'Reaction rate');
+  assert.ok(merged.days[day].learn.chem.done);
+  assert.equal(merged.days[day].activities[0].miles, 3.1);
+  assert.equal(merged.workoutLog.length, 1);
+  assert.equal(merged.sessions['W1-P'].actual.incline[0].lb, 35);
+  assert.equal(merged.nextGym, 'R');
+  for (const k of ['loose', 'gold']) assert.equal(merged.hero[k], gym.hero[k] + study.hero[k]);
+  assert.equal(merged.cat.learn, study.cat.learn);
+  assert.equal(merged.cat.train, gym.cat.train);
+  assert.ok(await a.sync());
+  assert.deepEqual(calls.slice(-2), ['GET', 'GET']);
+  assert.equal(E.S.hero.loose, merged.hero.loose);
+  assert.ok(!E.exportJSON().includes(token));
+  assert.ok(!mac.getItem(baseline).includes(token));
+  assert.equal(JSON.parse(mac.getItem(credentials)).token, token);
+  a.disconnect();
+  assert.equal(mac.getItem(credentials), null);
+  assert.equal(mac.getItem(baseline), null);
+  assert.ok(mac.getItem(E.KEY));
+});
+
+test('truncated, public, malformed and unavailable Gists never trigger PATCH or alter the local save', async () => {
+  const storage = use();
+  run();
+  const before = storage.getItem(E.KEY);
+  for (const failure of ['truncated', 'public', 'malformed', 401, 403, 404, 'offline']) {
+    const calls = [];
+    const c = Q.create(E, storage, () => {}, async (url, options) => {
+      calls.push([url, options.method]);
+      if (failure === 'offline') throw new TypeError(token);
+      return { ok: typeof failure !== 'number', status: failure, json: async () => ({
+        public: failure === 'public', files: { [file]: { content: failure === 'malformed' ? '{' : before, truncated: failure === 'truncated' } }
+      }) };
+    });
+    assert.equal(await c.sync({ token, gistId: 'abc123' }), false);
+    assert.deepEqual(calls, [['https://api.github.com/gists/abc123', 'GET']]);
+    assert.ok(!c.info.error.includes(token));
+    assert.equal(c.info.status, failure === 'offline' ? 'OFFLINE' : 'SYNC ERR');
+    if (failure === 'truncated') assert.match(c.info.error, /truncated/);
+    assert.equal(storage.getItem(E.KEY), before);
+    assert.equal(storage.getItem(credentials), null);
+  }
+});
+
+test('stale copies cannot revive deleted runs, undone Learn or a decremented counter; independent sets survive', () => {
+  use();
+  E.completeLearn('russian'); run();
+  E.S.bingo.tiles[0].count = 3;
+  E.session(1, 'P'); E.save();
+  const base = copy();
+  E.undoLearn('russian'); E.undoActivity(E.today().activities[0].id);
+  E.S.bingo.tiles[0].count--;
+  E.setActual(1, 'P', 'incline', 0, 'reps', 9);
+  E.toggleSet(1, 'P', 'incline', 0);
+  const local = copy();
+  use(device(base));
+  E.setActual(1, 'P', 'incline', 1, 'reps', 8);
+  E.toggleSet(1, 'P', 'incline', 1);
+  const result = E.normalize(Q.merge(local, copy(), base), day);
+  assert.equal(result.days[day].learn.russian.done, false);
+  assert.equal(result.days[day].activities.length, 0);
+  assert.equal(result.bingo.tiles[0].count, 2);
+  assert.deepEqual(result.sessions['W1-P'].sets.incline, [true, true]);
+  assert.deepEqual(result.sessions['W1-P'].actual.incline.map(x => x.reps), [9, 8]);
+});
+
+test('a lost PATCH response and edits during retry do not double-pay or drop local work', async () => {
+  const storage = use();
+  let gist, patches = 0;
+  const request = async (_, { method, body }) => {
+    if (body) gist = { ...gist, ...JSON.parse(body), id: 'abc', updated_at: String(patches) };
+    if (method === 'PATCH') {
+      if (++patches === 1) throw new TypeError('Connection lost after write');
+      if (patches === 2) E.setLearnText('chem', 'note', 'During the write');
+    }
+    return { ok: true, json: async () => gist || [] };
+  };
+  const client = () => Q.create(E, storage, () => {}, request);
+  const a = client();
+  assert.ok(await a.sync({ token, gistId: '' }));
+  run();
+  assert.equal(await a.sync(), false);
+  use(storage);
+  const b = client();
+  E.completeLearn('phys130b');
+  const total = E.S.hero.loose;
+  assert.ok(await b.sync());
+  assert.equal(E.today().learn.chem.note, 'During the write');
+  assert.ok(await b.sync());
+  assert.equal(Q.readFile(gist).days[day].learn.chem.note, 'During the write');
+  assert.equal(E.S.hero.loose, total);
+  assert.equal(E.S.cat.train, 25);
+  assert.equal(patches, 3);
+  b.disconnect();
+});
+
+test('an intervening Gist revision is recovered when both devices PATCH from the same GET', async () => {
+  const storage = use(), base = copy();
+  E.completeLearn('chem');
+  const missed = Q.payload(copy());
+  E.applySync(base); run();
+  const local = copy();
+  let remote = { ...Q.payload(base), history: [{ version: 'a' }] };
+  storage.setItem(baseline, JSON.stringify({ gistId: 'abc', state: base }));
+  let patches = 0;
+  const c = Q.create(E, storage, () => {}, async (url, { method, body }) => {
+    if (method === 'PATCH') {
+      patches++;
+      remote = { ...remote, ...JSON.parse(body), history: [{ version: 'c' }, { version: 'b' }] };
+    }
+    return { ok: true, json: async () => url.endsWith('/b') ? missed : remote };
+  });
+  assert.ok(await c.sync({ token, gistId: 'abc' }));
+  const final = Q.readFile(remote);
+  assert.equal(patches, 2);
+  assert.ok(final.days[day].learn.chem.done);
+  assert.equal(final.days[day].activities.length, 1);
+  assert.equal(final.hero.loose, local.hero.loose + Q.readFile(missed).hero.loose);
+});
+
+test('two offline completions of the same class grant one award alongside independent work', () => {
+  use();
+  const base = copy();
+  E.completeLearn('chem');
+  const mac = copy();
+  use(device(base));
+  E.completeLearn('chem'); run();
+  const phone = copy(), merged = Q.merge(mac, phone, base);
+  assert.equal(merged.hero.loose, phone.hero.loose);
+  assert.equal(merged.hero.gold, phone.hero.gold);
+  assert.deepEqual(merged.cat, phone.cat);
+});
+
+test('a campfire saved on the Mac overrides a stale offline miss, retaining new loose XP', () => {
+  use();
+  E.S.created = '2027-01-04';
+  E.S.hero.xp = 90;
+  E.completeLearn('chem');
+  for (const q of E.today().quests.slice(0, 2)) E.completeQuest(q.id);
+  const base = copy();
+  assert.ok(E.lightCampfire());
+  const banked = copy();
+  use(device(base));
+  E.settle('2027-01-07');
+  assert.equal(E.S.hero.cursed, true);
+  const newXP = run().a.xp;
+  const result = Q.merge(copy(), banked, base);
+  assert.equal(result.days[day].status, 'saved');
+  assert.equal(result.hero.loose, newXP);
+  for (const k of ['level', 'xp', 'hp', 'streak', 'cursed', 'soul']) assert.equal(result.hero[k], banked.hero[k]);
+});
+
+test('Winter Compass follows the seven daily routes, Wednesday Zoom, MLK and the 4 AM boundary', () => {
+  use();
+  const unchanged = copy();
+  const expected = [
+    [[650, 960], [1010, 1680]], [[650, 840], [1010, 1680]], [[650, 960], [1250, 1680]],
+    [[650, 720], [770, 840], [1010, 1680]], [[710, 960], [1010, 1680]], [[240, 1680]], [[240, 1680]]
+  ];
+  const notes = [/SRC Gym/, /Running Club/, /No extra studying/, /zero guilt/, /Mechanics/, /rest/, /rest/];
+  expected.forEach((windows, i) => {
+    const { route } = E.compass(E.addDays('2027-01-04', i));
+    assert.deepEqual(route.filter(x => !x.cid).map(x => [x.start, x.end]), windows);
+    assert.match(route.map(x => x.note).join(' '), notes[i]);
+  });
+  const at = (h, m) => E.compass(day, new Date(2027, 0, 6, h, m));
+  assert.ok(at(10, 30).current.zoom && at(10, 30).nudge);
+  assert.ok(!at(10, 29).nudge && at(11, 19).nudge && !at(11, 21).nudge);
+  assert.equal(at(18, 30).current.kind, 'Lab');
+  const late = new Date(2027, 0, 19, 3, 59);
+  assert.equal(E.gameDay(late), '2027-01-18');
+  const rest = E.compass(E.gameDay(late), late);
+  assert.equal(rest.route.length, 1);
+  assert.equal(rest.current.title, 'MLK REST SHRINE');
+  assert.deepEqual(copy(), unchanged);
+  assert.ok(E.setSchedule('russian', 'New class', [{ cid: 'russian', day: 5, kind: 'Lab', start: 610, end: 680, zoom: true }]));
+  E.load(day);
+  assert.equal(at(10, 30).nudge, false);
+  assert.equal(E.compass('2027-01-08').route[0].title, 'New class');
+  assert.deepEqual(E.S.schedule.russian, [5]);
+});

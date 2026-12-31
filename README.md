@@ -2,7 +2,7 @@
 
 A pixel-RPG quest log for UCR Winter 2027: rotating daily quests, a coursework queue, a 10-week hybrid strength plan, a Bingo card and weekly bosses. It is an offline-ready web app in plain HTML, CSS and JavaScript, with no build step and no libraries.
 
-**v1.2.0** keeps the v2 save key (`quest2027_rpg_v2`) and backup format. Finish an in-progress v1.1 workout with its original sets; repeating it starts the new plan. Older A/B/C circuits are still accessible under Home / Express for their original week.
+**v1.3.0** adds optional GitHub Gist sync, the Winter Day Compass and a two-column layout with top navigation at 960px and wider. Phones keep the single column, safe areas and bottom navigation. The save key (`quest2027_rpg_v2`) and schema (2) are unchanged. Finish an in-progress v1.1 workout with its original sets; repeating it starts the new plan. Older A/B/C circuits are still accessible under Home / Express for their original week.
 
 ## Run it locally
 
@@ -24,7 +24,7 @@ Open <http://localhost:8000>. Service workers need `localhost` or HTTPS, so open
 2. In the repository, open **Settings > Pages**. Under **Build and deployment**, choose **Deploy from a branch**, then `main` and `/ (root)`.
 3. The app appears at `https://YOUR_NAME.github.io/quest-log-2027/`.
 
-On the GitHub Free plan, Pages needs a public repository. The code becomes public, but your progress never leaves your device.
+On the GitHub Free plan, Pages needs a public repository. Your progress is not published with the site. It stays in the browser unless you export it or enable cloud sync.
 
 **Each time you deploy a change, raise `VERSION` in `sw.js`.** Otherwise installed copies keep the old files. The app then shows an UPDATE button.
 
@@ -37,7 +37,21 @@ Open it once while online so it can store its files. On iPhone, the Home Screen 
 
 ## Back up your save
 
-Progress lives only in this browser's storage. Clearing site data deletes it. Use **Settings > Export** now and then, and **Import** to restore or move to another device.
+Clearing site data deletes the local save and sync credentials. Use **Settings > Export** periodically, especially before connecting devices or importing. Import and Reset disconnect this browser without erasing the Gist.
+
+## Optional cloud sync
+
+1. Start on the device with your existing progress. Create a GitHub personal access token with only **Gists: read and write** (classic scope: `gist`). Prefer an expiration date.
+2. In **Settings > Cloud Sync**, paste the token and tap **Connect / Auto-setup**. The app finds or creates a secret `Quest Log 2027 Sync` Gist containing `quest-log-2027-sync.json`. Wait for **SYNCED** before connecting another device.
+3. Repeat on the second device with a token for the same account. If you have multiple matching Gists, enter the desired Gist ID, not its URL.
+
+Auto-sync checks on open and foreground (20-second cooldown) and waits two seconds after edits. Tap the HUD status or **Sync Now** to retry. Offline changes stay local. Records merge separately, including Learn notes, individual sets and logged activities. The browser keeps the last common save in `quest2027_sync_base_v1` to combine XP and gold changes. Undo and deletion markers expire after 30 days. Focus countdowns stay local. GitHub Gists do not offer atomic simultaneous edits; wait for **SYNCED** before switching devices when possible. Truncated files or saves at the 1 MiB limit stop sync without replacing the remote file.
+
+**Privacy:** A secret Gist is unlisted, not encrypted or access-controlled. Anyone with its URL can read your notes, schedule and save history. The token is stored in this browser's `quest2027_sync_v1` key, never in the game save, exported backup or Gist. Use only trusted devices and origins: other scripts on the same origin (including other Pages projects under the same host) can read local storage. **Disconnect & Clear Token** removes the connection and snapshot from this browser. Revoke the token or delete the Gist separately on GitHub.
+
+## Day Compass
+
+Tap **Next Up** in Camp for today's timeline. **Settings > Class Schedule** edits each course label, day, time and Zoom flag, and toggles the expanded view. Wednesday's Zoom reminder runs from 10:30 to 11:20 AM local time. Suggested study, movement and rest windows are optional: they never affect HP, rewards or the save gate. Class days still count toward the full-clear chest. January 18 is a Rest Shrine, and the game day still changes at 4 AM.
 
 ## House rules
 
@@ -64,7 +78,7 @@ A split earns 55 XP, 50 damage and 12 gold. Pair it with any run, climb or sport
 
 New schedules use PHYS 130B Tue/Thu/Fri, PHYS 135B Mon/Wed/Thu/Fri, Chemistry Tue/Wed/Thu and Russian Mon–Thu. Change class days or edit the four rotating quest pools in Settings. One reroll is free per game day. Repeating custom quests stay separate from the rotation.
 
-Defaults for new saves are in `app.js`; the strength plan, dates, rewards and penalties are in `data.js`. Run engine checks with `node --test tests/engine.test.js` (optional, no install).
+Defaults for new saves are in `app.js`; the strength plan, dates, rewards and penalties are in `data.js`. Run game, Compass and mock Gist checks with `node --test tests/*.test.js` (optional, no install or token).
 
 | File | What it holds |
 | --- | --- |
@@ -72,6 +86,7 @@ Defaults for new saves are in `app.js`; the strength plan, dates, rewards and pe
 | `sprites.js` | Pixel art, bosses and the campfire scene |
 | `audio.js` | Synthesised sound effects |
 | `data.js` | Calendar, plan, quests, Bingo, shop, balance numbers |
+| `sync.js` | Change tracking, record merging and optional Gist client |
 | `app.js` | Rules engine, saving and screens |
 | `sw.js`, `manifest.json` | Offline support and install details |
 | `generate_icons.py` | Rebuilds `icons/` using only the Python standard library |
