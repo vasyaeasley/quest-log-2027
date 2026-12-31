@@ -1,11 +1,12 @@
 /* QUEST LOG 2027 - offline-first service worker.
  * Bump VERSION on every deploy: that is what tells installed phones to update. */
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const PREFIX = 'questlog-'; /* github.io origins are shared, so only ever touch caches with this prefix */
-const SHELL = `${PREFIX}shell-${VERSION}`, FONTS = `${PREFIX}fonts-v1`;
-const FILES = ['./', './index.html', './styles.css', './sprites.js', './audio.js', './data.js', './app.js', './manifest.json',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon-180.png', './icons/favicon-32.png', './icons/icon.svg'];
-const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Pixelify+Sans&family=Silkscreen&family=VT323&display=swap';
+const SHELL = `${PREFIX}shell-${VERSION}`, FONTS = 'questlog-fonts-v2';
+const FILES = ['./', './index.html', './styles.css', './sprites.js', './audio.js', './data.js', './app.js', './manifest.json', './sw.js',
+  './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-192.png', './icons/maskable-512.png',
+  './icons/apple-touch-icon-180.png', './icons/favicon-32.png', './icons/icon.svg'];
+const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=Silkscreen:wght@400;700&family=VT323&display=swap';
 const isFont = url => url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
 
 /* Best effort: a blocked font host must never stop the app from installing */

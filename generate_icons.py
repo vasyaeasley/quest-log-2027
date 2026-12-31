@@ -18,7 +18,7 @@ PALETTE = {
     "l": 0x4A2A1C, "L": 0x7A4A2A, "H": 0xB57A45, "s": 0x262D42, "S": 0x4A5674, "T": 0x8B98BC,
 }
 
-# 22 columns, placed at x=5, y=4 so the art stays inside the maskable safe circle.
+# 22 columns, placed at x=5, y=4. Maskable exports add a separate safe margin.
 FIRE = """
 ...........o..........
 ..........oro.........
@@ -77,9 +77,9 @@ def emblem():
     return grid
 
 
-def png(path, grid, size):
+def png(path, grid, size, maskable=False):
     """Nearest-neighbour upscale by a whole number, centred on an opaque background."""
-    scale = size // SIZE
+    scale = size // (40 if maskable else SIZE)
     pad = (size - scale * SIZE) // 2
     blank = bytes(BG)
     empty = b"\0" + blank * size
@@ -119,6 +119,8 @@ def main():
     for name, size in {"apple-touch-icon-180.png": 180, "icon-192.png": 192, "icon-512.png": 512, "favicon-32.png": 32}.items():
         png(OUT / name, grid, size)
         print(f"wrote icons/{name} ({size}x{size})")
+    for size in (192, 512):
+        png(OUT / f"maskable-{size}.png", grid, size, maskable=True)
     svg(OUT / "icon.svg", grid)
     print("wrote icons/icon.svg")
 

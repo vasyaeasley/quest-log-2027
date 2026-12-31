@@ -18,10 +18,11 @@ const PAL = {
   F: '#8a6f4e', G: '#c9ab77', I: '#e3cf9f', H: '#f2ede0',
   L: '#16224a', M: '#24408a', N: '#3b74d6', P: '#7fb5ff',
   Q: '#8a4a3a', R: '#c97e5a', S: '#f0b98a',
-  T: '#5a0f3a', U: '#c92a6a', V: '#ff7ab0'
+  T: '#5a0f3a', U: '#c92a6a', V: '#ff7ab0',
+  '!': '#59faff', '?': '#ecffff', '*': '#ff243f', '+': '#ff9382', '~': '#bd8aff'
 };
 const RAMPS = ['abcdef', '12345', '67890W', 'ghijl', 'mnOop', 'qrstu', 'vwxyz', 'ABCDE', 'FGIH', 'LMNP', 'QRS', 'TUV'];
-const EMISSIVE = new Set('90WopOy'.split(''));
+const EMISSIVE = new Set('90WopOy!?*+~'.split(''));
 const rgbOf = {};
 for (const k in PAL) {
   const n = parseInt(PAL[k].slice(1), 16);
@@ -626,326 +627,6 @@ RAW.tent = [
 '................',
 '................'];
 
-/* ---------- hero (24x24) ---------- */
-RAW.heroA = [
-'........................',
-'........MMMMM...........',
-'......MNNNNNMML.........',
-'.....MNPPNNNNMML........',
-'....MNPPNNNNNNMML.......',
-'....MNPNMLLLLLMML.......',
-'....MNNMLkkkkkLML.......',
-'....MNNLkkkkkkkLL.......',
-'....MNMLkpokkpoLL.......',
-'....MNMLkoOkkoOLL.......',
-'....MMNMLkkkkkLML.......',
-'.....MMNMLLLLLMM........',
-'....344433333332.33.....',
-'...34433333332223333....',
-'...ef2222222222de2333...',
-'..effdMNNjNNMMdedc.2332.',
-'..eddcMNNjNNMMcddc..22..',
-'..RRc.MNNjNNML.cRR......',
-'..SR..CDDjiDCB..RS......',
-'......MNNMMNML..........',
-'......MNM..MML..........',
-'......CDC..CDB..........',
-'.....DDDC..DDDB.........',
-'........................'];
-
-/* overlay used for idle frame 2: scarf tail swings low */
-RAW.heroScarfB = [
-'........................',
-'........................',
-'........................',
-'........................',
-'........................',
-'........................',
-'........................',
-'........................',
-'........................',
-'........................',
-'........................',
-'........................',
-'........................',
-'.................__.....',
-'................3333____',
-'................_.23333_',
-'................._._2332',
-'...................___22',
-'........................',
-'........................',
-'........................',
-'........................',
-'........................',
-'........................'];
-
-RAW.heroSword = [
-'....................f...',
-'...................ffe..',
-'...................fpe..',
-'...................fpe..',
-'...................fpe..',
-'...................fpe..',
-'...................fpe..',
-'...................fpe..',
-'...................fpe..',
-'...................fpe..',
-'.................jjjjih.',
-'....................C...',
-'...................SRR..',
-'................_dedR...',
-'................deed....',
-'...............__cc_____',
-'..............____._____',
-'..............____......',
-'..............____......',
-'........................',
-'........................',
-'........................',
-'........................',
-'........................'];
-
-/* ---------- bosses: authored as left halves (16x32), mirrored, then relit from the top-left ---------- */
-const HALF = {};
-HALF.slime = [
-'................',
-'................',
-'................',
-'................',
-'................',
-'................',
-'................',
-'................',
-'.............eee',
-'..........eefffe',
-'........eefffeee',
-'.......eefeeeedd',
-'......eefeeddddd',
-'.....eefeedddddd',
-'....eefeeddddddd',
-'....eeeedddddddd',
-'...eeeeddkkkkddd',
-'...eeeddkkkkkkdd',
-'...eeddkkoopkkdd',
-'..eeedddkoookddd',
-'..eeedddkkkkdddk',
-'..eeddcddddddkkk',
-'..eeddcsdddddkdk',
-'.ueedccssddddddd',
-'.tueddccsddccddd',
-'ttteddddddcccddd',
-'tsssddccdddddddc',
-'sstsscccccdddccc',
-'.ssrrccccccccccc',
-'..rrrbbbbccccbbb',
-'................',
-'................'];
-
-HALF.golem = [
-'................',
-'................',
-'............ttts',
-'..........utttss',
-'.........uttsssr',
-'.........ettsscc',
-'.........eedsddd',
-'.........eddcccd',
-'.........edckkkc',
-'.........edk99kc',
-'.........edk90kd',
-'.........eddkkdd',
-'....utt..edddddc',
-'..uttttsseddcccd',
-'.uttssddedckKKkK',
-'.etsddddddckdkdk',
-'.eeddddcdddccccc',
-'.eddddccsdddddcc',
-'.edddccbtsddccdd',
-'.edddcb.ttsdcooc',
-'.eddccb.edddcopo',
-'.edddcb.eddccooc',
-'eeddcccbedddcccc',
-'eddddccbcdddddcc',
-'eddcdccb.cddcccc',
-'edcdcdcb.eddcccb',
-'edcdcdcb.edddcb.',
-'cccbccb..edddcb.',
-'.........eddccb.',
-'........eeddccb.',
-'........edddcccb',
-'................'];
-
-HALF.automaton = [
-'................',
-'..............jl',
-'...........j..jj',
-'..........jjijji',
-'..........ijjjjj',
-'.........ijlljjj',
-'........ijlljjjj',
-'........jlljjiii',
-'........jljjihgg',
-'........jjjihgkO',
-'........jjjihkOo',
-'........ijjihkop',
-'........ijjihkOo',
-'........iijjihgk',
-'..jjii...iijjiii',
-'.jlljiih..hhhhhh',
-'.jljjiihijjjjjii',
-'.jjjiihhjljjjiii',
-'.ijiihh.jljjihhh',
-'..hhhh..jjjihkkk',
-'..edc...jjjhkkke',
-'..edc...jjihkkke',
-'..edc...jjihkkke',
-'.edddc..ijihkkjj',
-'.jjiih..ijihkkjl',
-'jj..ih..iijihkkk',
-'j....h..hijjihhh',
-'jj..ih...hiiiiii',
-'.j..h....edc.hhh',
-'.........edc....',
-'........jjiih...',
-'................'];
-
-HALF.wraith = [
-'................',
-'..............PP',
-'............PPPN',
-'...........PNNNN',
-'..........PNNNMM',
-'.........PNNMMMM',
-'........PNNMMLLL',
-'........PNMMLLkk',
-'........PNMLkkkk',
-'........NNMLjkkk',
-'........NNMLljkk',
-'........NNMLkljk',
-'.......PNNMLkkkk',
-'..j...PNNNMMLkkk',
-'..jj.PNNNNNMMLLk',
-'...jPNNNNMNNMMLL',
-'..jlNNNNMMMNNMMM',
-'..l.PNNMMMLMNNNN',
-'.jj.PNMMLL.LMNNN',
-'.j..PNMML..LMNNo',
-'...oPNML...LMNop',
-'..oPNMM....LMNNo',
-'..PoNM.....LMNNN',
-'.Po.PN.....LMMNN',
-'.o...P....LLMMNN',
-'..........LMMMMN',
-'.........LMMLLMM',
-'.........LML.LMM',
-'........LML...LM',
-'........LL....LL',
-'.......L.......L',
-'................'];
-
-HALF.chimera = [
-'................',
-'....dd..........',
-'...de...........',
-'...ed......xx...',
-'...eed...xyyxxyy',
-'....eeddxyzyxyzy',
-'.....edcyzyxyyyx',
-'......wxyyEEExxE',
-'.....wxyyEEEEEEE',
-'....wxyxEEDDDEEE',
-'....xyyxEDDDDDEE',
-'...wxyxEDkkkkDEE',
-'...xyyxEDkttkDED',
-'...xyxwEDDutkDED',
-'..wxyxwDDDDDDEED',
-'..xyyxwCDDDDEEEE',
-'..xyxxwCDDEEEEEk',
-'..xyxwwCDEEEEEkk',
-'...xyxwCDDEEEDDk',
-'...xxywwCDDDDkkk',
-'....xywwCkfkkkkk',
-'....wxxwBkfkk333',
-'.....wxxwBDkkk33',
-'..tt..wxwwBDDDDD',
-'.tuut..wxwwCCDDD',
-'.tkts...wxxwwCCC',
-'.ttts..CwwxxxwwD',
-'..sts.CDDCwwwwxx',
-'...ssrCDDDC.ww.w',
-'......CDEDDC....',
-'......fBfBfB....',
-'................'];
-
-HALF.dragon = [
-'................',
-'.......dd.......',
-'........dd......',
-'.w.......ed.....',
-'.ww......eedc...',
-'.wxw......edcvww',
-'.wxxw....wwwwwxx',
-'wxvxxw..wxxxwwxx',
-'wxvvxxwwxywwwwwx',
-'wxvvvxxwxwkkkwww',
-'wxvvvvxwwk98kwwx',
-'wxvTvvvxwwk99kwx',
-'wxvTTvvxwwwkkkwx',
-'wxvTTTvvxwwwwxxx',
-'wxvTTTvvwxxwwxxy',
-'wxvTUTTvvwxxwwxx',
-'wxwTTUTvv.wxwkwx',
-'.wxvTTUTv.wxwwww',
-'.wxwvTTTv.wfkfkf',
-'..wxvvTTv.wk8k99',
-'..wxwvvTv.wfkfkf',
-'...wxwvvv..wwwww',
-'....wxwvvwwwxxww',
-'.....wwwwxxxw889',
-'......ww.xxw8899',
-'.........xxww889',
-'........wxxxww88',
-'........wxywxwww',
-'.......wxxw.wxxx',
-'.......wxxw..wxx',
-'......fwfwf...ww',
-'................'];
-
-HALF.lich = [
-'................',
-'..........j....j',
-'..........jj..jl',
-'..........jljjjj',
-'..........iij3ji',
-'.........fffffff',
-'........ffffffff',
-'........fffffffe',
-'........efkkkffe',
-'........efkykkfe',
-'........eekzykef',
-'.........eekkfek',
-'.........deeffek',
-'..........dekfkf',
-'.......ww.ddeded',
-'....wwxxxwwdkkkk',
-'...wxyxxxxwwdddd',
-'..wxyxxwwxxwwvvv',
-'..wxxxwwwwxxwvvj',
-'.wxxxwwvvwxxwvjl',
-'.wxxwwvv.wxxwvij',
-'.wxwwvv..wxxwvvi',
-'.wxwv....wxxwwvv',
-'.eed....wxxxwwvv',
-'.fke....wxxwwwwv',
-'.e.e....wxxwwvwv',
-'.......wxxwwvvwv',
-'.......wxxwvvwwv',
-'......wxxwwvvwvv',
-'......wxwwvvwwvv',
-'......wwwvvvwvvv',
-'................'];
-
 /* ---------- diorama props ---------- */
 const FLAMES = [[
 '.....8......',
@@ -1148,13 +829,18 @@ function grid(rows, name) {
   return rows.map(r => [...r]);
 }
 const clone = g => g.map(r => r.slice());
-function over(base, top) {
-  const g = clone(base);
-  top.forEach((r, y) => r.forEach((ch, x) => {
-    if (ch === '_') g[y][x] = '.';
-    else if (ch !== '.') g[y][x] = ch;
-  }));
-  return g;
+const blank = n => Array.from({ length: n }, () => Array(n).fill('.'));
+// Layers use dots for transparent pixels and omit trailing space.
+function stamp(g, x, y, art, flip = false) {
+  const rows = art.trim().split(/\s+/);
+  const w = Math.max(...rows.map(r => r.length));
+  rows.forEach((row, j) => {
+    for (let i = 0; i < row.length; i++) if (row[i] !== '.') {
+      const col = x + (flip ? w - 1 - i : i);
+      if (!PAL[row[i]] || !g[y + j] || col < 0 || col >= g[0].length) problems.push(`Invalid pixel ${row[i]} at ${col},${y + j}`);
+      else g[y + j][col] = row[i];
+    }
+  });
 }
 const remap = (g, map) => g.map(r => r.map(ch => map[ch] || ch));
 function padGrid(g, n) {
@@ -1209,14 +895,22 @@ function compile(g, opts = {}) {
     }
     mark.forEach(([x, y]) => { set(x, y, c, 230); emit[y * w + x] = 1; });
   }
+  // Bleed light onto the mask itself, never blur its outline.
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const ch = g[y][x];
+    if (!'!?*+'.includes(ch)) continue;
+    for (const i of [y * w + x - 1, y * w + x + 1, (y - 1) * w + x, (y + 1) * w + x]) {
+      if (emit[i] || !rgba[i * 4 + 3]) continue;
+      for (let c = 0; c < 3; c++) rgba[i * 4 + c] += rgbOf[ch][c] * 0.23;
+    }
+  }
   return { w, h, rgba, emit };
 }
 
 const G = {}, SPR = {};
 for (const k in RAW) G[k] = grid(RAW[k], k);
 const add = (name, g, opts) => { G[name] = g; SPR[name] = compile(g, opts); };
-const OVERLAYS = new Set(['heroScarfB', 'heroSword']);
-for (const k in RAW) if (!OVERLAYS.has(k)) SPR[k] = compile(G[k]);
+for (const k in RAW) SPR[k] = compile(G[k]);
 
 /* palette-swapped and damaged variants */
 const STONE_MAP = { 1: 'a', 2: 'a', 3: 'b', 4: 'c', 5: 'd' };
@@ -1254,19 +948,780 @@ const FLAME_TINT = {
 };
 for (const t in FLAME_TINT) if (t !== 'amber') add('flame_' + t, remap(G.flame, FLAME_TINT[t]));
 
-/* hero animation frames */
-const breathe = g => { const o = clone(g); o.splice(19, 1); o.unshift(Array(o[0].length).fill('.')); return o; };
-const heroB = breathe(over(G.heroA, G.heroScarfB));
-const heroC = over(G.heroA, G.heroSword);
-const WOUND = { L: '1', M: '2', N: '3', P: '4', o: '9', p: '0', O: '8', e: '4', f: '5', d: 'Q' };
-const HEX = { L: 'v', M: 'w', N: 'x', P: 'y', 2: 'T', 3: 'U', 4: 'V', o: 'V', p: 'z', O: 'U' };
-add('hero0', G.heroA); add('hero1', heroB); add('heroWin', heroC);
-add('heroWin1', breathe(heroC));
-add('heroHurt0', remap(heroB, WOUND)); add('heroHurt1', remap(breathe(heroB), WOUND));
-add('heroCursed0', remap(G.heroA, HEX), { aura: 'y' }); add('heroCursed1', remap(heroB, HEX), { aura: 'U' });
+/* ---------- The path from chalk runner to shadow sovereign ---------- */
+const rankOf = lv => lv >= 18 ? 4 : lv >= 13 ? 3 : lv >= 8 ? 2 : lv >= 4 ? 1 : 0;
+const heads = [
+  `.....c..b
+   ...ccdbbba.a
+   .bccdbccbbba
+   ..cdbbbbaaaka
+   .bbbaakbaakk
+   .HIIIIIIGGFF
+   .GFFGGGGFFFB
+   .abKkkkkkkka
+   .aKk!?kk?!Kk
+   .kKkn!kk!nKk
+   ..bkkkKKkka
+   ...nOOnnmm`,
+  `....d..c...b
+   ..bdcccb.bca
+   ...cdbccbcba
+   .bccbcbbcbbab
+   ..cbbaababba
+   .bcaaakbakka
+   .eaabkkakkkc
+   .dK!kkkkkk!b
+   .bKn!?kk?!nK
+   .aKKmnkkmnKa
+   ..243332222
+   ...3422211`,
+  `.....34432
+   ...34443322.2
+   ..3312deed321
+   .2.dffedddcb
+   ..dfeeffedccb
+   ..efedeeedcbb
+   .bedeffedddca
+   .cdKnOedOnKab
+   .bdK!?kk?!Kcb
+   ..ckb!cc!bkb
+   ..bcdbdbdbca
+   ...abcdbcba`,
+  `....j......i
+   .i..ji.dd.ih.i
+   .ji.cjeddiabih
+   .ijedcijibcaig
+   ..jdcbajabcbh
+   ..idbbaiaaabh
+   .hijicbgbciihg
+   .icK!OnKnO!Kbg
+   .hbKn!?K?!nKag
+   ..hbakdKdbabg
+   ...ibaiajabg
+   ....habgbag`,
+  `.......~
+   ...x..yx...x
+   .~.y..~x..~w.y
+   .y.wx.~yx.xy.x
+   .xwyzx~ywx~xvw
+   ..xwyzo~yxxww
+   ..wxwb!pxvwxv
+   ..xckkOokkabw
+   ..wkkkxxkkkav
+   ..vbkkvwkkKav
+   .wxK!nkkkn!Kwx
+   ..wkO!?k?!Okv
+   ..vbkmnvnmKaw
+   ...wxkkakKvw
+   ....bwxvwwb`
+];
+const bodies = [
+  `....Onnnnmmm
+   ..IGpoOOnnmGF
+   .IHIIGGGIFFGGF
+   .GIFFIGIFGFGFF
+   .RS.GGFIFGFF.QR
+   .QR.GGFEGFmF.QR
+   .GF.CDChjhCB.FF
+   .RS.nOOnnmmF.RQ
+   ..Q.nnnmnmma.Q
+   ....nmmammma`,
+  `....343322222
+   ..eef433332211dc
+   .effde2232221ddcb
+   .edcccDE2221Ddccb
+   .ichicDDECEDCbigb
+   ..BB.DCDDCDC..BC
+   .GIC.DCCDCBB.CDCB
+   .DCB.BBBjiBC.BCBA
+   .RQR.DDCgCCB.QRQA
+   ..Q.CCBBBBBAC.Q`,
+  `.....443333332222
+   ...344443332222221
+   ..feeed43222221eddcb
+   .effddcij23321idedccb
+   efedccbeedh1hefedddcb
+   jedcbadeffedfeedcbcih
+   .hibbaceeddddeccbbhg
+   ..ddb.cbeefedcba.cbb
+   .efdc.bdceddccca.edcb
+   .dcba.hihhljhgig.cbaa
+   .bbb.dcbbchhbbabb.bba
+   ..a.ecbdcbacdbbabb.a`,
+  `......ihbbaaih
+   .j...jbcijihabi....i
+   .ijedcbabjiabaadccih
+   .ljdccbKakjkkabcbbig
+   ijcbbacijhphihcbaaahg
+   jcbcijcbbioihbbhiiabg
+   hijihdcbaajKaabcaighi
+   .ghbacdcbaiaabcbabhg
+   .jecb.ihccacchig.cbih
+   .icba.bajjdjhaab.bbgh
+   .hgbb.hihhpohihg.ghba
+   .abca.cbaaijaaab.abba
+   ..ab.hjcbahhabbih.ab`,
+  `...x..wxvbbvwx....x
+   .y.xwwxcwxxywbbwwwx.y
+   .x~yxcbaab~vkabcbwyxw
+   .xwcbvxxvbpavxxvkbwxv
+   ywvwxyp~xw!wxy~yvawwxx
+   .xyxwcbaw!p!wbcbvxywv
+   .wcxabcba~!ykabcbcxw
+   .vybawxcbk~kkbcxvbyv
+   ..wcb.vwxxvxywv.bcw
+   .x~xv.bavw!xvab.wywx
+   .xvaw.xwxbpxxwx.vabx
+   .vp!v.wbcvxxvbb.v!pv
+   ..ov.xcbkbywvkbb.vo`
+];
+const boots = [
+  `...nmma.mmma
+   ..nOmma.nnma
+   ..nmmma.nmma
+   ..FGIF..FGFF
+   ..CDCB..BDCB
+   .CCDBB..BCBCB
+   .BBBBB..BBBBA`,
+  `...cbba.bbaa
+   ..ccbaa.bbaa
+   ..bcba..abba
+   ..DEDC..DDCC
+   ..CDBB..BCCC
+   .DDCCB..BCCDB
+   .BBBBB..ABBBA`,
+  `..eddcbabcdcc
+   ..cdcbakabccb
+   .dfedcaa.acddb
+   .edccb...bdccb
+   .cedba...abccb
+   edciba...abbcid
+   bbbbaa...aabbbb`,
+  `..iccbakabbih
+   ..gbbaakaabgh
+   .jidcb...bjihb
+   .cciba...abhbb
+   .bchba...ababb
+   idcbig...ahbbih
+   hbbbaa...aabbbg`,
+  `..xwcbkvkbcxw
+   ..wcavvvvabvw
+   .xyxbv.x.vbyxw
+   .wcbv..v..vabw
+   .xvbv.....vabx
+   ~wbav.....vabw~
+   wvvk.......kvvw`
+];
+const mantle = `
+  .....43333
+  ....433332222
+  ...433332221122
+  ...333322211111
+  ..4332221111111
+  ..33222111111111
+  ..33221111111111
+  .3322211111111111
+  .3321111111111111
+  433211111111111111
+  332221111111111111
+  33221211111111111
+  322..21111.111211
+  32...2111...11122
+  2.....11.....11.2`;
+const shadowCape = `
+  ..xy............x...........w
+  ...~xw........wx..........wx
+  ....yxwwww...xyxv....vwwwxx
+  .....xyxxwwwwxwxvwwwwxxxww
+  ......wxyxwwwwwwwwwwwwxwv
+  ..x....wxxwwvvvvvvvvvwwv...x
+  ...x..wwxxxwvvvvvvvvvwww..ww
+  ..xxwwwxxwwvvvvvvvvvvvvwwwwx
+  .xyxxxxwwwvvvvvvvvvvvvvvwxx
+  .xwwwwwwwvvvvvvvvvvvvvvvww
+  wwv..wwwvvvvvvvvvvvvvvvvww
+  x...wxwwvvvvvvvvvvvvvvvvvww
+  ...xywwvvvvvvvvvvvvvvvvvvwwx
+  ..xywwvvv.vvvvvvvvvvv.vvvvwx
+  .xywwvvv..vvvvvvvvvvvv..vvvww
+  .xwv.vv....vvv.vv.vvv....vv.wx
+  wv...v....vv...v...vv.....v..w
+  v........v..........v`;
+const sword = `f
+               fe
+               .fe
+               .fed
+               ..fpc
+               ...fec
+               ...dfec
+               ....dec.i
+               .....ecj
+               .....ijc
+               ....ih.ih
+               ........C
+               .........j`;
+const spirit = `..x .~x .p~ .!x .!x .ow .!x .p~ xy~x .vw .x .o`;
+const cloakColors = { 4: 'i', 3: 'c', 2: 'L', 1: 'a' };
+const WOUND = { n: '2', O: '3', c: 'Q', d: 'R', e: '4', f: '5', x: '2', y: '3' };
+const HEX = { '!': '*', '?': '+', '~': '+', p: '+', o: '*', O: '3', n: '2', m: '1', x: '2', y: '3', w: '1', v: 'k', i: '3', j: '4' };
+function heroGrid(rank, frame) {
+  const g = blank(36), lift = frame & 1;
+  if (rank === 0) {
+    stamp(g, 5, 9 + lift, `...GG.IIIF
+                           .IGF.GF
+                           GF..GF
+                           ...F`);
+    stamp(g, 5, 13 - lift, `D ED. ED.C .DDC ..DC ...DC ....DC .....DC ......DC .......DC`);
+  }
+  if (rank === 1) stamp(g, 2, 11 + frame, `..4433
+                                            .3322233....32
+                                            32..3333333321
+                                            2....22332221
+                                            .......221`);
+  if (rank === 2 || rank === 3) {
+    const cloth = blank(36);
+    stamp(cloth, 7 + lift, 16, mantle);
+    stamp(cloth, 2 + lift, 19, `......33
+                                .....432
+                                .....332
+                                ....3322
+                                ....3221
+                                ...33221
+                                ..332221
+                                .433221
+                                .33221
+                                33221
+                                321.1
+                                31
+                                2`);
+    stamp(cloth, 24, 22, `332 232 2232 1232 12332 .1222 .11222 ...122 ....12`);
+    stamp(g, 0, 0, (rank === 2 ? cloth : remap(cloth, cloakColors)).map(r => r.join('')).join(' '));
+  }
+  if (rank === 4) stamp(g, 3, 14 + lift, shadowCape, frame >= 2);
+  stamp(g, rank < 2 ? 11 : 10, 27, boots[rank]);
+  stamp(g, [10, 9, 7, 7, 7][rank], [17, 17, 15, 14, 14][rank] + lift, bodies[rank]);
+  stamp(g, rank < 3 ? 11 : 10, (rank === 4 ? 1 : 5) + lift, heads[rank]);
+  if (rank === 0) {
+    stamp(g, 11, 22 + lift, `..fH .HfHH UUVVT .yxyw .xxyw .wwv`);
+    stamp(g, 24, 11 + lift, `.....E ....ED ....DC ...EDC ...DC ..EDC ..DC .EDC .DC EDC DC hDihg .BC .RS .RQ .CB ..i`);
+  } else if (rank === 1) {
+    stamp(g, 24, 15 + lift, `......p .....p! ....p!O ...p!O ..p!On ..pon .pon iOn..i .jllj ..hi .QR BC i`);
+  } else if (rank === 2) {
+    stamp(g, 1, 15 + lift, sword);
+    stamp(g, 25, 15 + lift, sword, true);
+  } else if (rank === 3) {
+    stamp(g, 25, 9 + lift, `.....i ....ip ....po ...ipO ...p!n ...pom ..ipo ..p!m ..pom .ipo .p!m .pom ipo ijii..j .iljjh ..hb .dc .bb .i`);
+    stamp(g, 3 + (frame >> 1), 11 + frame, `..o .p .! o ..o .p .!o ...!`);
+  } else {
+    stamp(g, 1, [4, 3, 2, 3][frame], spirit);
+    stamp(g, 30, [2, 3, 4, 3][frame], spirit, true);
+    stamp(g, frame < 2 ? 17 : 16, 0, frame < 2 ? `y .x` : `x yx`);
+  }
+  return g;
+}
+const heroFrames = Array.from({ length: 5 }, (_, r) => Array.from({ length: 4 }, (_, f) => {
+  const g = heroGrid(r, f);
+  const cursed = remap(g, HEX);
+  stamp(cursed, f & 1 ? 9 : 21, 11 + (f & 1), f & 1 ? '2*3**' : '**33..*');
+  stamp(cursed, f < 2 ? 3 : 25, 20 - f, '*..232');
+  return { idle: compile(g), cursed: compile(cursed, { aura: '*' }), hurt: compile(remap(g, WOUND)) };
+}));
+function heroSprite(level, cursed, t, hurt = false) {
+  return heroFrames[rankOf(level)][Math.floor(t * 2.2) % 4][cursed ? 'cursed' : hurt ? 'hurt' : 'idle'];
+}
+for (let f = 0; f < 2; f++) {
+  const { idle, cursed, hurt } = heroFrames[0][f];
+  SPR['hero' + f] = idle; SPR['heroHurt' + f] = hurt; SPR['heroCursed' + f] = cursed;
+  const won = heroGrid(0, f);
+  stamp(won, 26, 4 + f, `....W ...W .WlWlW ...W ....W`);
+  SPR[f ? 'heroWin1' : 'heroWin'] = compile(won);
+}
+SPR.heroA = SPR.hero0;
 
-const BOSSES = Object.keys(HALF);
-for (const k of BOSSES) add('boss_' + k, mirror(grid(HALF[k], k)));
+/* ---------- Bestiary. Each row ends at the spine. Relight before adding props. ---------- */
+const BOSS_SIZE = 44;
+const BOSSES = [];
+function beast(name, top, left, details) {
+  const rows = left.trim().split(/\s+/).map(r => r.padStart(BOSS_SIZE / 2, '.'));
+  while (rows.length < BOSS_SIZE - top) rows.push('.'.repeat(BOSS_SIZE / 2));
+  const g = mirror(grid([...Array(top).fill('.'.repeat(BOSS_SIZE / 2)), ...rows], name));
+  if (details) details(g);
+  add('boss_' + name, g);
+  BOSSES.push(name);
+}
+
+// Iron Crypt Stalker: shackled, low to the ground on six blade-like limbs.
+beast('slime', 3, `
+  d...........
+  dc..........
+  cdc....edc
+  bcc...edccb
+  d.cbc.deccbb
+  dc.bacccbaac
+  dc...abcdeeddbab
+  dc..edbcfedccbab
+  dcb.ddaccdcbbaccb
+  dc.bacbcihagadefee
+  .dcb.cdcbiakbcdeedf
+  edcbadcbcbbadefenmn
+  edccaccbcaabdecnOnm
+  dccbbbbagabdecmnOm
+  ecbabcihgbcabdcaba
+  dcbacccbaabadcbKKK
+  db.acedcbiKbcK!!nK
+  ba.dffedcbKkaKn?!K
+  ba.dedccbbaKbKKmnK
+  cb.eddccba.abkdbKa
+  db.cgbabc..akddKKf
+  d..aca.de...bcfKw9
+  c...cb.cd...bdfKKk
+  ....edc.bd....cbKca
+  ...edccb.bc...bKdb
+  ..edcbb.ab...iaKb
+  .edcb...bac..gabb
+  .dcb....accc.bck
+  dcba....bedc.aa
+  dc......decb...
+  cb......edb....
+  ba......dc.....
+  ca......cb.....
+  dc.....edc.....
+  ecb....ed......
+  ed.....d.......
+  d..............
+`, g => {
+  stamp(g, 6, 22, `ig .hi .gi ..h .hi .ig .gh ..i ..ih ...hi ...gi ....g`);
+  stamp(g, 29, 9, `.e .c .b dc cb ba`);
+});
+
+beast('golem', 1, `
+  e.......
+  ed......
+  dc...d..
+  ddc..dc.
+  d....edc..cdc
+  dd...edcc.sssr
+  dec..eddcttssrs
+  edcc.eddtsstutss
+  edccdcuttsstsrre
+  eddccttsrtsrdedd
+  eddutsrscsrdcdbc
+  uttuutsrdcrbcccb
+  tsttsrrcdcbKKKkb
+  tsrtsrdecbak9W9K
+  rsrcdeedcbabK98K
+  edcrdecccabbaKac
+  edcbcccbabcddedc
+  decbbbcbiibabcbb
+  edccbb.ghgbccbaa
+  cbbaa..aabedddcc
+  decccb..dedcciihg
+  edddccbadccchgaaK
+  edceccbbcbcgbk9W
+  edcdbbcaccbhKk09
+  edcabcc.bcciha78
+  dcbccbb.bbccihga
+  cbbaba..abbccbch
+  decddcca..baccccb
+  eddcddccb..bbbacb
+  ecbdcbcbba.cedcca
+  ccbdcbbaba.dccbaa
+  cbabbaa.acb.cbba..
+  aaaa....ssrtsr..
+  tstttsr..
+  tsrrcdb..
+  srdeccb..
+  cdecbb...
+  dcccba...
+  edddddcb..
+  eccdcdbba..
+  ccbcbabaa..
+`, g => {
+  stamp(g, 5, 11, `.u.u uttsrs.t sttsrsts srtrssr .r.rrs .s..sr ....r ....s ....r`);
+  stamp(g, 30, 23, `..t.t .ustsr .trrsrr .sr..s .r...r`);
+  stamp(g, 17, 19, `a .a .a ..7 ..a .a`);
+});
+
+const gear = `
+  ....ji
+  .j..ji..i
+  .ljjiiihi
+  ..ihaahg
+  jjiacijhih
+  iihabdhhig
+  ..hgbbgg
+  .ijhihigh
+  .i..ih..g
+  ....hg`;
+const scythe = `
+  ...j
+  ..iji....eeee
+  ..hiejjfffffeeee
+  ..iljdddcccddeeee
+  .ijiihbbbaaa..ddeee
+  .hijhg.........ccde
+  .igch.............dc
+  .hdcb..............c
+  ..cb
+  ..dc
+  ..cb
+  ..dc
+  ..cb
+  ..ih
+  ..hg
+  ..dc
+  ..cb
+  ..dc
+  ..cb
+  ..dc
+  ..cb
+  ..ih
+  ..hg
+  ..cb
+  ..dc
+  ..cb
+  ..dc
+  ..cb
+  ..dc
+  ..cb
+  ..ih
+  ..ig
+  ..dc
+  ..cb
+  ..dc
+  ..cb
+  ..ih
+  ..g`;
+beast('automaton', 3, `
+  ..
+  .
+  ..j
+  ..ii
+  j..ijj
+  ji.jliji
+  ijjiibch
+  jighcbah
+  hgbdccbi
+  gbcbbahh
+  hdbagKKi
+  icbK!nKK
+  hbaKn?!K
+  gacKKnOk
+  aibKKKka
+  jji....hhdce
+  ..ijjjihhhgbdh
+  .ijdccgijjijji
+  ..hdcbcihabhgc
+  edcbbabkbciijji
+  db.ihacbhikKKa
+  cb.hgbcbiakd!o
+  cb.aa.bchaeacO
+  jhi...accibKae
+  ijhg..bbchjijh
+  gbb.....ghbiig
+  ab....ebakcac
+  d.....dc.akbd
+  ..j..ddc.bjji
+  ..i..dcc.chgh
+  ..h.cdc.bacb.
+  ..g.cb..acc..
+  ....b...cb...
+  ....a...b....
+  ........a....
+`, g => {
+  stamp(g, 1, 2, scythe);
+  stamp(g, 25, 12, gear);
+  stamp(g, 5, 24, `.cb dcb cb`);
+  stamp(g, 1, 24, `ijhgi jljhi jihhg hggbg`);
+  stamp(g, 30, 25, `..dc ..cb ..ih .ijii ijigih jg..gi i....i`);
+  stamp(g, 8, 29, gear);
+});
+
+beast('executioner', 2, `
+  ....ji
+  j..iiij
+  ijiihgi
+  jiihcba
+  jlhbbbbb
+  ijjibbadh
+  ghigbhaih
+  hcbhgbajh
+  bbkjihKah
+  cbKk*+*Kk
+  baKKk**Ka
+  j.....bhaaaagh
+  ji...ijbgcgcia
+  jliijijgbababg
+  ijjhjhhgiiijig
+  jihgbbaahhhhhg
+  hgbacdhjijihhg
+  cbacdibdcbghgj
+  ggbbcbihaabhhi
+  aab..ichibbhhi
+  dcb..hhbigjihg
+  cba..aabghighg
+  ihg..dccbbbabh
+  jjihg..ccjjhhhi
+  iighb...hgiidci
+  hgba...jihgihhh
+  bba..ijhggacaaj
+  aa..higgbbabbai
+  dcbihaacca.b
+  cbdbcaabc.a
+  jiihggaba..
+  iljihhgb...
+  hhiccba....
+  hgcaba.....
+  acbaab.....
+  ihihghg....
+  jjiigggh....
+  ihhgggga....
+  baaaaaaa....
+`, g => {
+  stamp(g, 1, 1, scythe);
+  stamp(g, 25, 14, gear);
+  stamp(g, 12, 14, gear);
+  stamp(g, 5, 24, `.cb dcb cb`);
+  stamp(g, 1, 24, `ijhgi jljhi jihhg hggbg`);
+  stamp(g, 31, 24, `.....ig ....ijh ...iji .cijj ..ijice .jhcdee ih.dfee ...dfeec ....dfee ....cdfe .....cde ......cd .......c`);
+});
+
+beast('wraith', 1, `
+  !..
+  p!.
+  .oP!
+  P....oPP
+  pN...p!P
+  !PN.NP!N
+  ONPNMNjh
+  NP!Njijh
+  jjiPjip!
+  jljijO!p
+  .hijjiiij
+  .MNMMLML
+  .PNMLaaa
+  .NMaK!nK
+  .MLkKn?!
+  p......NLKKmn
+  oP...PNMMaKkL
+  p!PNNPNNNNMLM
+  ONPPNMMLMijiN
+  !NMNNMLaaihPO
+  NMLMNMabahiop
+  MLLNNMMLbkih!
+  ML.MLMMLLLijh
+  NM.NLMNMLLaBi
+  ON.NLM.PNMMML
+  oP.NM..NPNMML
+  po.ML..NNMNMN
+  !..L..PNMNMML
+  o.....NNMNMLL
+  ...PNMNLMLL
+  ...NMM.LMLM
+  ..ONML..MNM
+  ..NM...NMML
+  ..M....NML.
+  .o....NML..
+  ......ML...
+  .....ML....
+  .....L.....
+  ....N......
+`, g => {
+  stamp(g, 1, 6, `.....p ....o ...p ..?! .po .!o!! ...p ..p .! .o o?! ..o ...! ...p ..! .po ..o ...! ....p ...p ..! .o .?! ...! ....o ....! ...p`);
+  stamp(g, 33, 5, `...o ...p ..p! .! .o ..o ...p ..!?o ....o .....p ....p ...o ...o ..p .! .o! ...o ....! .....p ......p .......o ......p .....p .....o ....o`, true);
+  stamp(g, 17, 30, `..N .p ..p?! ...p .o! !`);
+});
+
+beast('chimera', 2, `
+  f.......
+  ed......
+  edc.....
+  edc...x~
+  dedc.yxx
+  deccxyww
+  cbwxxwxy
+  wxxyxyEE
+  wyxzEEED
+  wxyEEEDD
+  xyDEDDCB
+  wxDDkKKB
+  wxCBtuuK
+  vwCDKtsB
+  wxCDCEEG
+  xvCDGEBA
+  wvCCGfKA
+  wvBCDfK3
+  xwwBCBK2
+  yxvwBCCC
+  xxxwwwBA
+  wyxxwwxxwvyxw
+  vvwwwxwvvwxxw
+  DCBAwxwvvvwxy
+  CCBAwvwviihih
+  CCBwvCCChabii
+  DCBA.BCDhiabg
+  EDBA.BCCCGFFG
+  DDCB..vBCBBCC
+  CCB..wvBBBBB
+  bba..CCBAA..
+  BCB..DCBA...
+  DECB.DDCB...
+  DCBA.CCBB...
+  CCB..DCBB...
+  BCB.DDEDCB..
+  DDB.fGfGfG..
+  fGfG.CBBBA...
+`, g => {
+  const hydra = `........~ .......xy ..wyyywxw .xzz~xxw .yxyxwvv xywwkkwx yxKtuKvw .KksKvw .xxxywxwv x~xwxwyxw yxwffkwwx .vKKKKvwv ..2ffvwwv ...3.vwxy ....33wxx`;
+  const vial = `.DDC .GGF .fNd efNPd f~zyd eyyxd dxxwc .wwv`;
+  stamp(g, 2, 10, hydra);
+  stamp(g, 33, 12, hydra, true);
+  stamp(g, 4, 24, vial);
+  stamp(g, 34, 24, vial, true);
+  stamp(g, 20, 25, vial);
+});
+
+beast('lich', 1, `
+  ....~
+  ....yp
+  ....xy
+  j....i
+  ij.j.i
+  ijiiij
+  hijjjj
+  ijihhi
+  ffffe
+  ffeeff
+  feedde
+  efekKKe
+  dedk~yK
+  eedky!K
+  eddkKka
+  .cdfdeba
+  ...efded
+  x.......ede
+  yx..wx...cd
+  xyxwwxyw...
+  wyxxwvvvjjj
+  wvwwvkdcbhh
+  vbab..deecb
+  edb..ed..ee
+  dc...cd..cb
+  db....edeed
+  fb...de..be
+  ec...cd..dd
+  d.....deedb
+  cb....d..dd
+  efed....dedcd
+  e.f.f....a.cb
+  c.d.d......ee
+  ..e........dd
+  ...........cb
+  ............ed
+  ............cc
+  ............db
+  ............b
+`, g => {
+  for (const [x, y, rune] of [[4, 12, '.y ~.y .~ .x'], [34, 7, '~y~ ..y .y ~y~'], [9, 34, '~.y ~y~ ..y .~'], [29, 34, 'y~ .y~ .~ .y'], [19, 1, '~ y ..~']]) stamp(g, x, y, rune);
+  stamp(g, 5, 23, `..~ .yy y~yy y!~x .xw`);
+  stamp(g, 34, 22, `...y ..y ..~y .~!y~ .y~yx ..wx`);
+});
+
+beast('dragon', 1, `
+  .d..................
+  .ec.................
+  .dcb................
+  .dcww...............
+  .cbxxw.....e........
+  .cbvwxx....dd.......
+  .bvvwwxw...cdc...x..
+  .bvTvvwxw..bdc..xw..
+  .bvTTvvwxw..bccwxwwx
+  .avTUTvvwxw.bbcwxxwc
+  .bvT12Tvvwxwwcbwxwbc
+  .bvT122Tvvwxcwxxwbbc
+  .bvT1122Tvvwcbccbaab
+  .bvT1112Tvvwbcbccbbc
+  .avT11T12Tvwbaakbbca
+  .avT1T111TvwbK89Kabb
+  .avT1T11TTvbaKk90Kaa
+  .avT1T1TTvwbcak78kba
+  .avTTT1Tvwcbacaababc
+  .bvTTTTTwbcaabcbakKK
+  .bvTTvTwbbaabcddcbbc
+  .bvTTvvwbaabcdfKKkk6
+  .bvTvvwa.babKdfKK789
+  .bvv..v..aaaKdfk7890
+  .bv.......bbaKdK98W0
+  .b.......cbbcbkk0890
+  .b......cbwcabbk7899
+  ........bewccbaab678
+  .......bcwcbacbbaba6
+  .......bwcba.bwbcba7
+  ......bwcba..bvwcb68
+  ......ccbba..bvwba78
+  ......cbaa...bcwba67
+  ......bbab...acbba67
+  .....cbbba....baba66
+  .....bcbba....ababb6
+  ....cbccba.....babab
+  ...ebcfced.....abbba
+  ...db.d.cb......aaa.
+  ...b..c..a..........
+`, g => {
+  stamp(g, 18, 24, `...89 .8.90W8 ..890W98 ..890099 ...89098 ..879W98 .8.89009.8 ..890009 ...89098 ..87998.8 .87908 ..8908.8 8.89098 ..798.89 .788.8..7 8..7...8`);
+  stamp(g, 30, 32, `...........7 .........78 ........89 ......778 .....778 ..67778 677778`);
+});
+
+// A coiled tail, overlapping carapace plates and an upright pair of sickle jaws.
+const carapace = `
+  ...ljjii
+  ..jlihiih
+  .ijhggghiG
+  gjhCBBCghig
+  .gCBCBCggg
+  iC.gBBBg.Ch
+  h.........g`;
+function centipede(frame) {
+  const g = blank(BOSS_SIZE);
+  for (const [x, y] of [[2, 22], [1, 26], [3, 30], [8, 33], [14, 35], [20, 35], [26, 33], [31, 30], [32, 26], [30, 22], [26, 20], [21, 19], [16, 18]]) {
+    stamp(g, x, y + (frame && x % 2 ? -1 : 0), carapace);
+  }
+  stamp(g, 2, 12, `...i ..jh .jh .ih ih ig ggi .hh ..i .ji .ijh`);
+  const head = `
+    i..........
+    ih.........
+    hi.........
+    ih.........
+    ig....jli
+    ih..jljji
+    gh.jjhjii
+    gjijhghhg
+    ijhghghh
+    ihgBbbbg
+    iiBK**Kb
+    .hgK*+*K
+    .gBBK*Kb
+    ljggBBB
+    .jijjhgABf
+    .ihhiihAKK
+    .hgghigK3K
+    .hgg.gKK2K
+    .ig..hhKKb
+    .jh..ihABg
+    .lj...ghgg
+    ...Wljj...
+    ...lli...
+    ...li..
+    ...i.`;
+  const mask = head.trim().split(/\s+/).map(r => r.padStart(12, '.'));
+  stamp(g, 8 + frame, 1, mirror(grid(mask, 'jaws')).map(r => r.join('')).join(' '));
+  return g;
+}
+add('boss_centipede', centipede(0));
+add('centipedeCoil', centipede(1));
+BOSSES.push('centipede');
+
 for (const k in PROP) add('p_' + k, padGrid(grid(PROP[k], k), 1));
 const flameSets = {};
 for (const t in FLAME_TINT) {
@@ -1296,6 +1751,20 @@ function toCanvas(spr, scale = 1) {
   return b;
 }
 function canvasOf(name) { return canvasCache[name] || (canvasCache[name] = toCanvas(SPR[name] || SPR.star)); }
+const frameCache = new WeakMap();
+function frameOf(sprite) {
+  if (!frameCache.has(sprite)) frameCache.set(sprite, toCanvas(sprite));
+  return frameCache.get(sprite);
+}
+function drawHero(canvas, level, cursed, t = 0) {
+  if (!canvas) return;
+  const c = canvas.getContext('2d'), { width, height } = canvas;
+  c.clearRect(0, 0, width, height);
+  c.imageSmoothingEnabled = false;
+  const sprite = frameOf(heroSprite(level, cursed, t));
+  // Drop the spare bottom row before 32px sampling so the visor never disappears.
+  c.drawImage(sprite, 0, 0, sprite.width, height === 32 ? 35 : sprite.height, 0, 0, width, height);
+}
 function url(name, scale = 4) {
   const key = name + '@' + scale;
   return urlCache[key] || (urlCache[key] = toCanvas(SPR[name] || SPR.star, scale).toDataURL('image/png'));
@@ -1443,6 +1912,7 @@ function render(t, still) {
   const gloomy = scene.cursed || scene.hollowed;
   const tintName = gloomy ? 'cursed' : (TINTS[scene.tint] ? scene.tint : 'amber');
   const tint = TINTS[tintName], cheer = t < cheerUntil;
+  if (still) t = 0;
   stepParticles(t, dt, tint, still);
   alb.set(bgAlb); cls.set(bgCls);
 
@@ -1477,9 +1947,14 @@ function render(t, still) {
     }
   }
   if (scene.boss && !scene.bossDead && SPR['boss_' + scene.boss]) {
-    const b = SPR['boss_' + scene.boss], by = 9 + Math.round(Math.sin(t * 0.9));
-    blit(b, 58, by, C_FAR, { tone: gloomy ? [58, 32, 84] : [42, 38, 78] });
-    for (let q = 0; q < b.emit.length; q++) if (b.emit[q] && !(b.rgba[q * 4 + 2] > 200 && b.rgba[q * 4 + 1] < 150)) px(58 + q % b.w, by + Math.floor(q / b.w), mix([42, 38, 78], [b.rgba[q * 4], b.rgba[q * 4 + 1], b.rgba[q * 4 + 2]], 0.6 + 0.3 * Math.sin(t * 2)), C_EMIT);
+    const b = SPR['boss_' + scene.boss], by = 6 + Math.round(Math.sin(t * 0.9));
+    const tone = gloomy ? [58, 32, 84] : [42, 38, 78];
+    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
+      const q = Math.floor(y * b.h / 32) * b.w + Math.floor(x * b.w / 32);
+      if (!b.rgba[q * 4 + 3]) continue;
+      const color = b.emit[q] ? mix(tone, b.rgba.subarray(q * 4, q * 4 + 3), 0.6 + 0.3 * Math.sin(t * 2)) : tone;
+      px(58 + x, by + y, color, b.emit[q] ? C_EMIT : C_FAR);
+    }
   }
   const mid = gloomy ? [24, 18, 44] : [25, 29, 58], midLit = gloomy ? [42, 28, 68] : [41, 48, 86];
   for (let x = 0; x < W; x++) {
@@ -1516,10 +1991,10 @@ function render(t, still) {
   if (lv >= 2) { blit(P('backpack'), 1, HORIZON - 7); blit(P('lamp'), 9, HORIZON - 5); lights.push([12.5, HORIZON, 13, [255, 176, 84], 0.55 + Math.sin(t * 5) * 0.05]); }
 
   /* hero */
-  const f2 = Math.floor(t * 1.8) % 2;
-  const hero = scene.hollowed || scene.wounded ? 'heroHurt' + f2 : scene.cursed ? 'heroCursed' + f2 : cheer ? (Math.floor(t * 5) % 2 ? 'heroWin1' : 'heroWin') : 'hero' + f2;
+  const hero = heroSprite(lv, scene.cursed, still ? 0 : t, scene.hollowed || scene.wounded);
+  const hop = cheer && !still ? Math.round(Math.abs(Math.sin(t * 8)) * 4) : 0;
   for (let x = 17; x < 33; x++) if (bayer(x, 44) < 0.7) px(x, HORIZON + 1, [18, 22, 36], C_NEAR);
-  blit(SPR[hero], 14, HORIZON - 21);
+  blit(hero, 8, HORIZON - 32 - hop);
 
   /* fire */
   for (let i = 0; i < 9; i++) {
@@ -1616,38 +2091,301 @@ function flashOf(name, color) {
   return (flashCache[key] = toCanvas({ w: s.w, h: s.h, rgba: r }));
 }
 class BossActor {
-  constructor(canvas) { this.canvas = canvas; canvas.width = 40; canvas.height = 40; this.hurtAt = -9; this.shards = null; this.dead = false; this.kind = 'slime'; this.last = 0; }
-  set(kind, dead) { if (kind !== this.kind) this.shards = null; this.kind = kind; if (!this.shards) this.dead = dead; }
+  constructor(canvas) {
+    this.canvas = canvas;
+    canvas.width = canvas.height = BOSS_SIZE + 6;
+    this.hurtAt = -9; this.shards = null; this.dead = false; this.kind = 'slime'; this.last = 0;
+  }
+  set(kind, dead) {
+    if (!BOSSES.includes(kind)) kind = 'slime';
+    if (kind !== this.kind) { this.shards = null; this.hurtAt = -9; }
+    this.kind = kind;
+    if (!this.shards) this.dead = dead;
+  }
   hit() { this.hurtAt = this.last; }
   shatter() {
     const s = SPR['boss_' + this.kind]; this.shards = []; this.dead = true;
-    for (let y = 0; y < s.h; y += 4) for (let x = 0; x < s.w; x += 4) this.shards.push({ sx: x, sy: y, x: x + 4, y: y + 4, vx: (x - 15) * 1.6 + (Math.random() - 0.5) * 16, vy: (y - 26) * 1.3 - Math.random() * 14 });
+    for (let y = 0; y < s.h; y += 4) for (let x = 0; x < s.w; x += 4) {
+      this.shards.push({ sx: x, sy: y, x: x + 3, y: y + 3, vx: (x - 20) * 1.6 + (Math.random() - 0.5) * 16, vy: (y - 34) * 1.3 - Math.random() * 14 });
+    }
     this.shatterAt = this.last;
   }
   draw(t, still) {
     const c = this.canvas.getContext('2d'), name = 'boss_' + this.kind, dt = Math.min(0.1, t - this.last); this.last = t;
-    c.clearRect(0, 0, 40, 40);
+    c.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    c.imageSmoothingEnabled = false;
     c.fillStyle = 'rgba(4,5,10,.55)';
     const bob = still ? 0 : Math.round(Math.sin(t * 2.6) * 1.4);
-    c.fillRect(9 + bob, 37, 22 - bob * 2, 2);
+    c.fillRect(11 + bob, 46, 28 - bob * 2, 2);
     if (this.shards) {
       const age = t - this.shatterAt;
-      if (age < 1.6) {
+      if (age < 1.6 && !still) {
         const src = age < 0.12 ? flashOf(name, '#fff8e0') : canvasOf(name);
         this.shards.forEach(p => { p.vy += 95 * dt; p.x += p.vx * dt; p.y += p.vy * dt; if (age < 1.1 || Math.floor(t * 20) % 2) c.drawImage(src, p.sx, p.sy, 4, 4, Math.round(p.x), Math.round(p.y), 4, 4); });
         return;
       }
       this.shards = null;
     }
-    if (this.dead) { c.drawImage(canvasOf('skull'), 12, 21 + (still ? 0 : Math.round(Math.sin(t * 1.5)))); return; }
-    const since = t - this.hurtAt, hurt = since < 0.42;
+    if (this.dead) { c.drawImage(canvasOf('skull'), 17, 30 + (still ? 0 : Math.round(Math.sin(t * 1.5)))); return; }
+    const since = t - this.hurtAt, hurt = !still && since >= 0 && since < 0.42;
     const jx = hurt ? (Math.floor(since * 24) % 2 ? 2 : -2) : 0;
-    const src = hurt && Math.floor(since * 14) % 2 === 0 ? flashOf(name, since < 0.16 ? '#fff8e0' : '#e83b4a') : canvasOf(name);
+    const frame = !still && this.kind === 'centipede' && Math.sin(t * 6) > 0 ? 'centipedeCoil' : name;
+    const src = hurt && Math.floor(since * 14) % 2 === 0 ? flashOf(name, since < 0.16 ? '#fff8e0' : '#e83b4a') : canvasOf(frame);
     /* breathing: the upper body lifts one pixel more than the base */
-    c.drawImage(src, 0, 22, 32, 10, 4 + jx, 27, 32, 10);
-    c.drawImage(src, 0, 0, 32, 22, 4 + jx, 5 - Math.max(0, bob), 32, 22 + Math.max(0, bob));
+    const lift = ['wraith', 'lich', 'automaton'].includes(this.kind) ? bob : 0;
+    c.drawImage(src, 0, 30, 44, 14, 3 + jx, 33 - lift, 44, 14);
+    c.drawImage(src, 0, 0, 44, 30, 3 + jx, 3 - lift - bob, 44, 30 + bob);
+    if (hurt && since < 0.32) {
+      const head = Math.min(42, Math.floor(since * 350) + 5);
+      const tail = Math.max(0, Math.floor((since - 0.16) * 270));
+      for (let i = tail; i <= head; i++) {
+        const y = 44 - Math.round(i * 0.94), h = i > 7 && i < 33 ? 5 : 3;
+        c.fillStyle = '#ff334a'; c.fillRect(4 + i, y - 2, 1, h);
+        c.fillStyle = '#fff8e0'; c.fillRect(4 + i, y - 1, 1, h - 2);
+      }
+      for (let i = 0; i < 10; i++) {
+        const a = i * 2.4, r = 3 + since * (i % 2 ? 80 : 50);
+        c.fillStyle = i % 2 ? '#ffae33' : '#fff8e0';
+        c.fillRect(Math.round(25 + Math.cos(a) * r), Math.round(25 + Math.sin(a) * r), 2, 1);
+      }
+    }
   }
 }
 
-window.Sprites = { PAL, SPR, BOSSES, img, url, canvasOf, toCanvas, texture, Diorama, BossActor, problems, FLAME_TINTS: Object.keys(FLAME_TINT) };
+/* ---------- Single-frame cutscenes. The caller owns the clock and canvas. ---------- */
+function rect(c, color, x, y, w = 1, h = 1) {
+  c.fillStyle = color;
+  c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+}
+function disk(c, color, x, y, r, aspect = 1) {
+  for (let i = -r; i <= r; i++) {
+    const d = Math.round(Math.sqrt(r * r - i * i) * aspect);
+    rect(c, color, x - d, y + i, d * 2 + 1);
+  }
+}
+function sky(c, colors) {
+  for (let i = 0; i < colors.length; i++) {
+    const y = i * 10;
+    rect(c, colors[i], 0, y, 192, 10);
+    if (i) for (let x = 0; x < 192; x += 4) {
+      rect(c, colors[i], x, y - 1, 2);
+      rect(c, colors[i - 1], x + 2, y);
+    }
+  }
+}
+function drawPenalty(canvas, t = 0) {
+  if (!canvas) return;
+  const c = canvas.getContext('2d');
+  c.imageSmoothingEnabled = false;
+  sky(c, ['#270c25', '#49102b', '#69122d', '#921634', '#c41d37', '#e23f3d', '#ed6942']);
+  disk(c, '#a41932', 145, 35, 23);
+  disk(c, '#eb3439', 145, 35, 20);
+  disk(c, '#ff6f49', 145, 35, 17);
+  disk(c, '#ffb569', 145, 35, 15);
+  for (let i = 0; i < 17; i++) {
+    const x = (hash(i, 87) * 239 + 11 * t) % 239 - 47;
+    rect(c, i % 2 ? '#92203f' : '#d8333b', x, 13 + hash(i, 64) * 38, 8 + hash(i, 22) * 39, 1 + i % 2);
+  }
+  for (let x = 0; x < 192; x++) {
+    const mesa = Math.abs(x - 29) < 10 || Math.abs(x - 35) < 14 || Math.abs(x - 173) < 6;
+    const ridge = 55 + (mesa ? -16 : 0) + Math.sin(x * 0.13) * 3 + hash(x >> 2, 2) * 4;
+    rect(c, '#831427', x, ridge, 1, 79 - ridge);
+    const dune = 61 + Math.sin(x * 0.054) * 7 + Math.sin(x * 0.1) * 3;
+    rect(c, '#ee543c', x, dune, 1, 3);
+    rect(c, '#ae2132', x, dune + 2, 1, 30);
+    const sand = 77 + Math.cos(x * 0.064) * 7;
+    rect(c, '#ff7546', x, sand, 1, 2);
+    rect(c, '#d73a33', x, sand + 1, 1, 42);
+    const front = 95 + Math.sin(x * 0.05 + 3) * 6;
+    rect(c, '#671226', x, front, 1, 25);
+    rect(c, '#3a0d21', x, front + 6 + hash(x >> 2, 9) * 4, 1, 23);
+  }
+  for (let i = 0; i < 67; i++) {
+    rect(c, i % 2 ? '#f87840' : '#981f2d', hash(i, 37) * 190, 74 + hash(i, 33) * 24, 2 + hash(i, 34) * 9);
+  }
+  disk(c, '#671226', 95, 93, 7, 6);
+  disk(c, '#2b0a1c', 95, 94, 5, 7);
+  const sway = Math.round(Math.sin(t * 2) * 3);
+  c.drawImage(canvasOf(Math.sin(t * 6) > 0 ? 'centipedeCoil' : 'boss_centipede'), 52 + sway, 11 + Math.round(Math.sin(t * 4)), 88, 88);
+  for (let i = 0; i < 58; i++) {
+    const x = (hash(i, 51) * 217 + t * (33 + hash(i, 52) * 46)) % 217 - 25;
+    const y = hash(i, 65) * 107 + Math.sin(t * 2 + i) * 4;
+    rect(c, i % 3 ? '#ff864f' : '#ffc16a', x, y, i % 6 ? 1 : 10);
+  }
+}
+
+const dusk = ['#35265d', '#6d3981', '#ac4274', '#e46a65', '#ff9556', '#ffd58a', '#ffab61',
+  '#8a4359', '#cb6972', '#573452', '#392343', '#221b38', '#44304a', '#69404d'].map(hex);
+const midnight = ['#080d24', '#0d1636', '#132349', '#1d335d', '#274672', '#456598', '#6383ad',
+  '#1f3056', '#425d89', '#152343', '#0c172c', '#070e1d', '#17233b', '#29395a'].map(hex);
+const nightTints = Array.from({ length: 37 }, (_, n) => dusk.map((color, i) => `rgb(${mix(color, midnight[i], n / 36)})`));
+function nightBackdrop(c, p, t) {
+  const colors = nightTints[Math.round(p * 36)];
+  sky(c, colors.slice(0, 7));
+  disk(c, '#ffe29d', 54, 34 + 64 * p, 11);
+  for (let i = 0; i < 60; i++) {
+    if (hash(i, 71) > p) continue;
+    const x = Math.floor(hash(i, 72) * 192), y = Math.floor(hash(i, 73) * 48);
+    const twinkle = Math.sin(t * 2 + i);
+    rect(c, twinkle > 0 ? '#d7edff' : '#8295c8', x, y);
+    if (twinkle > 0.45 && i % 5 === 0) {
+      rect(c, '#7496d0', x - 1, y, 3); rect(c, '#7496d0', x, y - 1, 1, 3);
+      rect(c, '#eefaff', x, y);
+    }
+  }
+  const moonY = Math.round(70 - p * 52);
+  for (let y = -10; y <= 10; y++) for (let x = -10; x <= 10; x++) {
+    const d = x * x + y * y;
+    if (d < 92 && (x - 4) ** 2 + (y + 3) ** 2 > 68) rect(c, d < 76 ? '#fffbdc' : '#ffe5a8', x + 142, y + moonY);
+  }
+  const star = (t + 5.4) % 8;
+  if (p > 0.6 && star < 0.88) {
+    for (let i = 0; i < 21; i++) {
+      const x = star * 130 - i;
+      if (x >= 0 && x < 94) rect(c, i < 3 ? '#fffde2' : i < 11 ? '#a0d9ff' : '#4967a9', 33 + x, 3 + x * 0.31);
+    }
+  }
+  for (let x = 0; x < 192; x++) {
+    const h = FAR[(x + 25) % 160] + 23;
+    rect(c, colors[7], x, h, 1, 71 - h);
+    rect(c, colors[8], x, h, 1, h < 44 ? 3 + hash(x, 22) * 4 : 1);
+    const near = MID[x % 160] + 24;
+    rect(c, colors[9], x, near, 1, 72 - near);
+    rect(c, colors[10], x, 63 + hash(x, 91) * 3, 1, 7);
+  }
+  rect(c, colors[8], 0, 69, 192, 13);
+  for (let i = 0; i < 54; i++) {
+    const x = hash(i, 94) * 192 + 3 * Math.sin(t + i);
+    rect(c, Math.abs(x - (p > 0.6 ? 142 : 54)) < 13 ? '#ffe6b7' : colors[7], x, 69 + i % 12, 2 + i % 9);
+  }
+  for (const [x, h] of [[5, 66], [23, 49], [37, 28], [148, 22], [162, 36], [181, 66], [191, 47]]) {
+    rect(c, colors[11], x - 1, 78 - h, 3, h + 8);
+    for (let r = 0; r < h - 5; r++) {
+      const w = Math.floor(r * 0.23 + (r % 8) * 0.65);
+      rect(c, colors[11], x - w, 78 - h + r, 2 * w + 1);
+      if (r % 8 > 3) rect(c, colors[7], x - w, 78 - h + r, 2);
+    }
+  }
+  for (let x = 0; x < 192; x++) {
+    const y = 79 + Math.floor(Math.sin(x * 0.08) * 2 + hash(x, 90) * 3);
+    rect(c, colors[13], x, y, 1, 3);
+    rect(c, colors[12], x, y + 2, 1, 33);
+    rect(c, colors[11], x, 103 + Math.cos(x * 0.07) * 5 + 3 * hash(x, 32), 1, 19);
+  }
+  for (let i = 0; i < 92; i++) rect(c, i % 2 ? colors[13] : colors[11], hash(i, 67) * 192, 84 + hash(i, 68) * 17, 1 + i % 5);
+}
+function nightFire(c, p, t) {
+  const heat = Math.max(0, 1 - p * 1.2);
+  for (let i = 3; i > 0; i--) {
+    c.globalAlpha = 0.06 + heat * 0.09;
+    disk(c, '#ff7430', 126, 91, Math.round(i * (1.4 + 2 * heat)), 3);
+  }
+  c.globalAlpha = 1;
+  disk(c, '#161323', 126, 92, 4, 3);
+  c.drawImage(canvasOf('p_logs'), 116, 87);
+  for (let i = 0; i < 17; i++) {
+    const x = Math.round(hash(i, 20) * 14 + 119);
+    rect(c, Math.sin(t * 3 + i) > 0.6 ? '#ff8a39' : '#b33422', x, 89 + hash(i, 77) * 3, 1 + i % 2);
+    const age = (t * 0.5 + i * 0.17) % 1;
+    if (age < heat) rect(c, '#ffc755', x + Math.sin(t + i) * 3, 86 - age * 41);
+  }
+  if (heat > 0.04) {
+    const flame = frameOf(flameSets.amber[Math.floor(t * 9) % 8]);
+    const h = Math.max(2, Math.round(24 * heat));
+    c.drawImage(flame, 118, 92 - h, 16, h);
+  }
+}
+
+function prop(art) {
+  const rows = art.trim().split(/\s+/);
+  const w = Math.max(...rows.map(r => r.length));
+  return compile(padGrid(grid(rows.map(r => r.padEnd(w, '.')), 'night'), 1));
+}
+const restHead = prop(`.....c..b
+  ...ccdbbba.a
+  .bccdbccbbba
+  ..cdbbbbaaaka
+  .bbbaakbaakk
+  .abKkkkkkkka
+  .aKkdckkcdKk
+  .kKkKKkkKKKk
+  ..bkkkKKkka`);
+const undershirt = prop(`....HHIG
+  ..IIIGGGFF
+  .HIGGGIFGFF
+  .FG.GGIGG.F
+  .SR.GIFFG.R
+  .RR.GGFGF.RQ
+  .SR.nnnnm.SQ
+  ....nnmmm
+  ...nOm.mmm
+  ...nmm.mmm
+  ...nmm.mmm
+  ...DCB.BCB
+  ..DCCB.BCCB`);
+const quilt = prop(`.....PeeePPPPPPNNNNN
+  ...PPfPPNNNNNPNNNNNNNN
+  ..PefPPNNMMNPNNNNMNNMNN
+  .PefPPNNMMNMNNMMNMMNMMN
+  .efPPNNMNMMNMMMNMNMMNMMM
+  .efPNNMNMMNMMMNMMMLNMMMLL
+  .ePNMMNMMMMMMNMMMLLMMMLLM
+  .dPMMMMLLMMMLLLMLLLLMMLLLL
+  .dNMLLLMLLLLLLLLLLLLLLLLLL`);
+const fallenGear = ['nnO', '232', '343', 'ihi', 'wx~'].map(([a, b, d]) => prop(`
+  ..........${d}
+  .........${d}${b}
+  ........${d}${b}${a}
+  ........${b}${a}${a}
+  .......${b}${b}${a}
+  ......${b}${a}${a}..i
+  .....${b}${b}${a}.ih
+  ....${b}${a}${a}ihd
+  ...${b}${a}${a}ihdcc
+  ..${d}${b}${b}ihccb
+  .${b}${b}${a}${a}bcbba
+  ${b}${a}${a}${a}${a}baaaa`));
+function nightHero(c, level, p, t) {
+  const rank = rankOf(level);
+  disk(c, '#091226', 78, 94, 4, 6);
+  rect(c, '#5b4663', 54, 91, 44, 3);
+  rect(c, '#ccd4e5', 55, 88, 16, 4);
+  if (p < 0.26) {
+    c.drawImage(frameOf(heroSprite(level, false, t)), 60, 59 + Math.round(p * 10));
+    return;
+  }
+  const toss = Math.min(1, (p - 0.26) / 0.24);
+  c.drawImage(frameOf(fallenGear[rank]), Math.round(66 - toss * 28), Math.round(68 - Math.sin(toss * Math.PI) * 12 + toss * 12));
+  if (p < 0.47) {
+    c.drawImage(frameOf(undershirt), 70, 78);
+    c.drawImage(frameOf(restHead), 69, 69);
+    return;
+  }
+  const lie = Math.min(1, (p - 0.47) / 0.23);
+  const headX = Math.round(69 - 13 * lie), headY = Math.round(69 + 11 * lie);
+  c.drawImage(frameOf(undershirt), headX + Math.round(12 * lie), headY + 8 - Math.round(lie * 6), 14 + Math.round(lie * 8), 15 - Math.round(lie * 5));
+  c.drawImage(frameOf(restHead), headX, headY);
+  const cover = Math.min(1, (p - 0.47) / 0.3);
+  const w = Math.round(6 + cover * 24), h = 10 + Math.round(Math.sin(t * 2.3) * cover);
+  c.drawImage(frameOf(quilt), 96 - w, 94 - h, w, h);
+  if (p > 0.72) for (let i = 0; i < 3; i++) {
+    const x = Math.round(61 + i * 6 + Math.sin(t * 2 + i) * 1.5);
+    const y = Math.round(73 - i * 8 + Math.cos(t * 2 + i) * 1.5);
+    const n = 4 - i;
+    rect(c, '#adeeff', x, y, n + 1);
+    rect(c, '#adeeff', x, y + n, n + 1);
+    for (let j = 1; j < n; j++) rect(c, '#adeeff', x + n - j, y + j);
+  }
+}
+function drawNight(canvas, level, progress, t = 0) {
+  if (!canvas) return;
+  const c = canvas.getContext('2d'), p = Math.min(1, Math.max(0, progress));
+  t = Math.max(0, t);
+  c.imageSmoothingEnabled = false;
+  nightBackdrop(c, p, t);
+  nightHero(c, level, p, t);
+  nightFire(c, p, t);
+}
+
+window.Sprites = { PAL, SPR, BOSSES, img, url, canvasOf, toCanvas, texture, Diorama, BossActor, drawHero, drawPenalty, drawNight, problems, FLAME_TINTS: Object.keys(FLAME_TINT) };
 })();

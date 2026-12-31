@@ -20,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="./styles.css">
-<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Pixelify+Sans&family=Silkscreen&family=VT323&display=swap">
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400..700&family=Silkscreen:wght@400;700&family=VT323&display=swap">
 <script defer src="./sprites.js"></script>
 <script defer src="./audio.js"></script>
 <script defer src="./data.js"></script>
@@ -32,6 +32,7 @@
 <div id="app">
   <h1 class="vh">Quest Log 2027</h1>
   <header id="hud" aria-label="Hero status"></header>
+  <div id="dusk" hidden>Night falls — wrap up, light the campfire, and head to bed.</div>
   <main id="main" tabindex="-1">
     <section class="tab" id="tab-camp" aria-label="Camp"></section>
     <section class="tab" id="tab-train" aria-label="Train" hidden></section>
@@ -43,6 +44,7 @@
 
 <div id="modals"></div>
 <div id="fx" aria-hidden="true"></div>
+<div id="attack" class="system" role="status" aria-live="polite" hidden></div>
 <div id="banner" role="status" aria-live="polite"></div>
 <div id="toasts" role="status" aria-live="polite"></div>
 <div id="crt" aria-hidden="true"></div>

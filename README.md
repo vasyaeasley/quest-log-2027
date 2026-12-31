@@ -1,6 +1,8 @@
 # QUEST LOG 2027
 
-A pixel-RPG quest log for UCR Winter 2027: daily quests, a coursework queue, a 10-week strength plan, a Bingo card and weekly bosses. It is an offline-ready web app in plain HTML, CSS and JavaScript, with no build step and no libraries.
+A pixel-RPG quest log for UCR Winter 2027: rotating daily quests, a coursework queue, a 10-week hybrid strength plan, a Bingo card and weekly bosses. It is an offline-ready web app in plain HTML, CSS and JavaScript, with no build step and no libraries.
+
+**v1.1.0** keeps the v2 save key (`quest2027_rpg_v2`) and backup format. Existing days, schedules, custom repeats, Bingo progress and training history remain intact. In-progress A/B/C circuits are accessible under Home / Express for their original week.
 
 ## Run it locally
 
@@ -42,15 +44,22 @@ Progress lives only in this browser's storage. Clearing site data deletes it. Us
 - XP stays loose until you light the campfire. An unsaved day counts as missed, even if you did some work.
 - The day rolls over at 4:00 AM local time.
 - Before Jan 4, 2027 you are in Training Camp and nothing hurts. Settings has a sandbox for previewing damage and bosses.
-- From Jan 4 a missed day costs 25 HP, your streak and 40% of loose XP. Save the next day to reclaim 75% of what dropped.
+- From Jan 4 a missed day costs 25 HP and your streak. The first miss drops 40% of loose XP. Another miss shatters the Soul. While cursed, earn 0.75x XP. Escape in one day: learn or train, complete two quests (shrunk counts), then light the fire to reclaim 75% of the Soul.
 - A Soul Ward is used automatically on a missed day.
 - You can keep earning after saving. "Stoke the fire" banks the extra XP.
+- Head to Bed in the recap plays nightfall. Settings controls the bedtime reminder (45 minutes before 23:30 by default), ambient sound, reduced motion and animation previews. Test Sound checks the current audio session.
+
+## Training
+
+Pick any split on any day. Tap an exercise for individual sets, or check the whole block. Enter actual pounds and reps for estimated one-rep max (Epley) and session volume records. Gray numbers are last session's values, not logged sets. Use seconds for planks. Swapping a lift resets only that exercise's current sets.
+
+A split earns 55 XP, 50 damage and 12 gold. Pair it with any run, climb or sport in either order for one daily hybrid bonus. Two warmups, one full run, one climb and two sports pay out each day. Further runs earn 10 XP; all entries count in Stats. A run, climb or 20+ minute sport qualifies as movement for the campfire. Undo an unbanked activity the same day from Train or Camp's activity picker.
 
 ## Make it yours
 
-Classes and their days, quests and Bingo tiles are editable in the app. All four classes start as Monday to Friday, so set your real timetable in Settings.
+New schedules use PHYS 130B Tue/Thu/Fri, PHYS 135B Mon/Wed/Thu/Fri, Chemistry Tue/Wed/Thu and Russian Mon–Thu. Change class days or edit the four rotating quest pools in Settings. One reroll is free per game day. Repeating custom quests stay separate from the rotation.
 
-Defaults for new saves, the strength plan, dates, rewards and penalties are in `data.js`.
+Defaults for new saves are in `app.js`; the strength plan, dates, rewards and penalties are in `data.js`. Run engine checks with `node --test tests/engine.test.js` (optional, no install).
 
 | File | What it holds |
 | --- | --- |

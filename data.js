@@ -19,19 +19,19 @@ const QUARTER = {
 
 /* One encounter per week. A living boss strikes when its end date rolls over. */
 const ENCOUNTERS = [
-  { id: 'W1', week: 1, start: '2027-01-04', end: '2027-01-10', sprite: 'slime', name: 'STONE SLIME', hp: 400, taunt: 'It eats unmade plans.' },
-  { id: 'W2', week: 2, start: '2027-01-11', end: '2027-01-17', sprite: 'golem', name: 'MOSS GOLEM', hp: 450, taunt: 'Slow, patient, made of backlog.' },
-  { id: 'W3', week: 3, start: '2027-01-18', end: '2027-01-24', sprite: 'automaton', name: 'CLOCKWORK AUTOMATON', hp: 500, taunt: 'Every tick obeys a Lagrangian.' },
-  { id: 'W4', week: 4, start: '2027-01-25', end: '2027-01-31', sprite: 'automaton', name: 'AUTOMATON PRIME', hp: 550, taunt: 'Its generalized coordinates are you.' },
-  { id: 'W5', week: 5, start: '2027-02-01', end: '2027-02-07', sprite: 'wraith', name: 'STORM WRAITH', hp: 750, taunt: 'Midterm wave. Curl up or fight.' },
-  { id: 'W6', week: 6, start: '2027-02-08', end: '2027-02-14', sprite: 'wraith', name: 'WRAITH TEMPEST', hp: 800, taunt: 'The second midterm front rolls in.' },
-  { id: 'W7', week: 7, start: '2027-02-15', end: '2027-02-21', sprite: 'chimera', name: 'ALCHEMICAL CHIMERA', hp: 600, taunt: 'Three heads, one unbalanced equation.' },
-  { id: 'W8', week: 8, start: '2027-02-22', end: '2027-02-28', sprite: 'chimera', name: 'CHIMERA CATALYST', hp: 650, taunt: 'It lowers the barrier to quitting.' },
-  { id: 'W9', week: 9, start: '2027-03-01', end: '2027-03-07', sprite: 'chimera', name: 'CHIMERA SUPREME', hp: 700, taunt: 'Finish the lab report first.' },
-  { id: 'W10', week: 10, start: '2027-03-08', end: '2027-03-12', sprite: 'lich', name: 'SYLLABUS LICH', hp: 800, taunt: 'Every topic you skipped, risen.' },
-  { id: 'FINALS', week: 11, start: '2027-03-13', end: '2027-03-19', sprite: 'dragon', name: 'OBSIDIAN EXAM DRAGON', hp: 900, taunt: 'Finals Gauntlet. This is the one.' }
+  { id: 'W1', week: 1, start: '2027-01-04', end: '2027-01-10', sprite: 'slime', name: 'IRON CRYPT STALKER', hp: 400, taunt: 'It hunts the hours you lose.' },
+  { id: 'W2', week: 2, start: '2027-01-11', end: '2027-01-17', sprite: 'golem', name: 'MOSS-ARMORED COLOSSUS', hp: 450, taunt: 'Slow, patient, made of backlog.' },
+  { id: 'W3', week: 3, start: '2027-01-18', end: '2027-01-24', sprite: 'automaton', name: 'CLOCKWORK REAPER', hp: 500, taunt: 'Every tick obeys a Lagrangian.' },
+  { id: 'W4', week: 4, start: '2027-01-25', end: '2027-01-31', sprite: 'executioner', name: 'BRASS EXECUTIONER', hp: 550, taunt: 'Its generalized coordinates are you.' },
+  { id: 'W5', week: 5, start: '2027-02-01', end: '2027-02-07', sprite: 'wraith', name: 'STORM SOVEREIGN', hp: 750, taunt: 'Midterm wave. Curl up or fight.' },
+  { id: 'W6', week: 6, start: '2027-02-08', end: '2027-02-14', sprite: 'wraith', name: 'STORM SOVEREIGN II', hp: 800, taunt: 'The second midterm front rolls in.' },
+  { id: 'W7', week: 7, start: '2027-02-15', end: '2027-02-21', sprite: 'chimera', name: 'VENOM CHIMERA', hp: 600, taunt: 'Three heads, one unbalanced equation.' },
+  { id: 'W8', week: 8, start: '2027-02-22', end: '2027-02-28', sprite: 'chimera', name: 'ALCHEMY CHIMERA', hp: 650, taunt: 'It lowers the barrier to quitting.' },
+  { id: 'W9', week: 9, start: '2027-03-01', end: '2027-03-07', sprite: 'chimera', name: 'ALCHEMY CHIMERA PRIME', hp: 700, taunt: 'Finish the lab report first.' },
+  { id: 'W10', week: 10, start: '2027-03-08', end: '2027-03-12', sprite: 'lich', name: 'ABYSSAL SYLLABUS LICH', hp: 800, taunt: 'Every topic you skipped, risen.' },
+  { id: 'FINALS', week: 11, start: '2027-03-13', end: '2027-03-19', sprite: 'dragon', name: 'OBSIDIAN SHADOW MONARCH DRAGON', hp: 900, taunt: 'Finals Gauntlet. This is the one.' }
 ];
-const TRAINING_BOSS = { sprite: 'slime', name: 'TRAINING SLIME', hp: 250, taunt: 'Harmless. Hit it all you want.' };
+const TRAINING_BOSS = { sprite: 'slime', name: 'CRYPT SENTINEL', hp: 250, taunt: 'Harmless. Hit it all you want.' };
 const ROAMING = [
   { sprite: 'golem', name: 'WANDERING GOLEM', hp: 500, taunt: 'Off-season sparring partner.' },
   { sprite: 'wraith', name: 'STRAY WRAITH', hp: 550, taunt: 'Lost on the way to a midterm.' },
@@ -39,7 +39,7 @@ const ROAMING = [
   { sprite: 'chimera', name: 'FERAL CHIMERA', hp: 600, taunt: 'Escaped the lab over break.' }
 ];
 
-const RANKS = [[20, 'LEGEND'], [15, 'SCHOLAR-KNIGHT'], [10, 'HIGHLANDER'], [5, 'APPRENTICE'], [1, 'NOVICE']];
+const RANKS = [[18, 'S-RANK MONARCH'], [13, 'A-RANK VANGUARD'], [8, 'B-RANK KNIGHT'], [4, 'C-RANK FIGHTER'], [1, 'E-RANK NOVICE']];
 const UNLOCKS = { 2: 'Lantern and backpack', 3: 'Physics tomes and alchemy bottle', 4: 'Climbing rope and chalk bag', 5: 'Hovering crystal beacon', 7: 'Stone banner and gilded chest' };
 const STREAK_TIERS = [[21, 2, 'FLAME ASCENDED'], [14, 1.75, ''], [7, 1.5, ''], [3, 1.25, ''], [0, 1, '']];
 
@@ -50,7 +50,9 @@ const TIERS = {
 };
 const REWARD = {
   learn: { xp: 30, dmg: 25, gold: 5 }, living: { xp: 25, dmg: 10 }, discipline: { hp: 10, gold: 30 },
-  workout: { xp: 45, dmg: 40, gold: 10 }, pr: { xp: 120, dmg: 50, gold: 10 }, sprint: { xp: 20, dmg: 10, gold: 3 },
+  workout: { xp: 55, dmg: 50, gold: 12 }, pr: { xp: 120, dmg: 50, gold: 10 }, sprint: { xp: 20, dmg: 10, gold: 3 },
+  warmup: { xp: 10, dmg: 5, gold: 1 }, run: { xp: 25, dmg: 18, gold: 4 }, climb: { xp: 30, dmg: 22, gold: 5 },
+  combo: { xp: 25, dmg: 20, gold: 5 },
   fullClear: { xp: 60, gold: 30, hp: 15 }, boss: { xp: 100, gold: 75, hp: 15 },
   tile: { xp: 100, gold: 50 }, line: { xp: 300, gold: 150 }, quarter: { xp: 250, gold: 200 }
 };
@@ -64,17 +66,23 @@ const PHASES = [
 ];
 
 /* days: 0 = Sunday ... 6 = Saturday */
-const ALL = [0, 1, 2, 3, 4, 5, 6], WK = [1, 2, 3, 4, 5], WE = [0, 6];
+const ALL = [0, 1, 2, 3, 4, 5, 6];
+const quest = (id, phase, title, shrink, tier = 'M') => ({ id: 'pool-' + id, phase, title, shrink, tier, days: ALL, pool: true });
 const QUESTS = [
-  { id: 'q-water', title: 'Water, daylight, 5-minute stretch', shrink: 'One glass of water by a window', phase: 'morning', tier: 'S', days: ALL },
-  { id: 'q-targets', title: "Write today's 3 targets on paper", shrink: 'Write one target', phase: 'morning', tier: 'S', days: ALL },
-  { id: 'q-class', title: 'Show up to every class on time', shrink: 'Attend one and get notes for the rest', phase: 'campus', tier: 'M', days: WK },
-  { id: 'q-library', title: '50-minute library block, phone in bag', shrink: '15 minutes, one problem', phase: 'campus', tier: 'L', days: WK },
-  { id: 'q-outside', title: 'Get outside: hike, climb or long walk', shrink: '15-minute walk', phase: 'campus', tier: 'M', days: WE },
-  { id: 'q-move', title: 'Move: SRC climb, run or strength session', shrink: 'One set of push-ups and pull-ups', phase: 'campus', tier: 'M', days: ALL },
-  { id: 'q-pset', title: 'Problem set hour at the living room table', shrink: 'Open the set, solve one part', phase: 'living', tier: 'L', days: ALL },
-  { id: 'q-pack', title: 'Pack bag and lay out tomorrow', shrink: 'Bag by the door', phase: 'evening', tier: 'S', days: ALL },
-  { id: 'q-lights', title: 'Screens off, in bed on time', shrink: 'Phone charging across the room', phase: 'evening', tier: 'M', days: ALL }
+  quest('alarm', 'morning', 'Feet on floor within 5 min of alarm (no bed scrolling)', 'Sit upright & drop feet off bed before opening any app'),
+  quest('thanks', 'morning', "Name 3 things you're grateful for today", 'Name 1 genuine thing', 'S'),
+  quest('daylight', 'morning', 'Sunlight + big glass of water before phone apps', '1 glass of water by the window', 'S'),
+  quest('bed', 'morning', "Make bed immediately so you don't crawl back in", 'Pull blanket flat', 'S'),
+  quest('desk', 'campus', 'Start library/desk block with phone zipped in bag (no 30m scroll)', '15 min, phone face-down across table', 'L'),
+  quest('hard', 'campus', 'Open the hard problem FIRST before checking texts/feeds', 'Read & copy problem #1'),
+  quest('away', 'campus', 'Attend scheduled classes with phone silent & away', 'Stay phone-free for the first 30 min'),
+  quest('derive', 'campus', 'Ask 1 question or solve 1 derivation from scratch (no peeking)', 'Write out the starting equation alone', 'L'),
+  quest('room', 'living', 'Study 45 min in living room before walking near bedroom PC', '15 min living room start', 'L'),
+  quest('steam', 'living', 'Zero Steam/game launches until daily Learn + Movement hit', 'Wait 15 min & solve 1 step first'),
+  quest('body', 'living', 'Active body check: climb, run, lift, or sport w/ friends', '10 push-ups + 2 strict pull-ups'),
+  quest('park', 'evening', 'Park phone charger across the room before midnight', 'Flip phone grayscale & put out of reach'),
+  quest('bag', 'evening', 'Pack gym shoes/chalk bag + water bottle for tomorrow', 'Shoes by the door', 'S'),
+  quest('reset', 'evening', '2-min desk/room reset + 5 min stretch before bed', 'Clear just your workspace', 'S')
 ];
 
 const CLASSES = [
@@ -100,15 +108,37 @@ const PLAN = [
   mk(['max', 10, 10], ['max', 3, 3], rep(3, 15), 90, { pushText: 'MAX TEST + 2 x 10', pullText: 'MAX TEST + 2 x 3' })
 ];
 const SESSIONS = [
-  { id: 'A', name: 'FORGE', note: 'Push first. Best on a non-climbing day.', order: ['push', 'pull', 'ohp', 'plank'] },
-  { id: 'B', name: 'TOWER', note: 'Pull first, while your grip is fresh.', order: ['pull', 'push', 'ohp', 'plank'] },
-  { id: 'C', name: 'SUMMIT', note: 'Core first. Fits after a short SRC climb.', order: ['plank', 'push', 'pull', 'ohp'] }
+  { id: 'P', name: 'UPPER PUSH', focus: 'Chest / shoulders / triceps', note: 'Mon/Fri noon; skip Wed lab 6-9 PM.', order: ['incline', 'push', 'press', 'raise', 'rope'] },
+  { id: 'R', name: 'UPPER PULL', focus: 'Back / biceps / rear delts', note: 'Rest a day before climbing.', order: ['pull', 'row', 'lat', 'face', 'curl'] },
+  { id: 'L', name: 'LEGS & CORE', focus: 'Lower body / posterior chain', note: 'Fits weekends or Fri after class.', order: ['squat', 'rdl', 'legs', 'calf', 'core'] },
+  { id: 'H', name: 'HOME / EXPRESS', focus: 'No gym / 15 lb DBs', note: 'Exam day or before Wed lab.', order: ['push', 'pull', 'ohp', 'plank'] }
 ];
+const lift = (name, target, ...swaps) => ({ name, target, swaps });
 const EXERCISES = {
-  push: { name: 'PUSH-UPS', icon: 'flame' }, pull: { name: 'PULL-UPS', icon: 'pullbar' },
-  ohp: { name: 'DB OVERHEAD PRESS', icon: 'dumbbell' }, plank: { name: 'PLANK', icon: 'hourglass' }
+  incline: lift('Incline DB Press', '6-10', 'Barbell Incline Bench', 'Hammer Strength Incline Press', 'Flat DB Bench'),
+  push: lift('PUSH-UPS', '', 'Weighted Push-Ups', 'Assisted Dips', 'Full Dips'),
+  press: lift('Machine / DB Overhead Press', '8-10', 'Seated Barbell OHP', 'Cable Shoulder Press'),
+  raise: lift('Cable Lateral Raise', '12-15', 'DB Lateral Raise', 'Machine Lateral Raise'),
+  rope: lift('Tricep Rope Pushdown', '10-12', 'Overhead Cable Extension', 'Close-Grip Bench'),
+  pull: lift('PULL-UPS', '', 'Assisted Pull-Up Machine', 'Weighted Chin-Ups'),
+  row: lift('Chest-Supported / Hammer Strength Row', '8-10', 'Seated Cable Row', 'Barbell Bent-Over Row'),
+  lat: lift('Lat Pulldown', '8-12', 'Single-Arm Cable Pulldown', 'Straight-Arm Pulldown'),
+  face: lift('Cable Face Pulls', '12-15', 'Rear Delt Pec Deck', 'Band Pull-Aparts'),
+  curl: lift('Incline DB Curls', '10-12', 'Cable Curl', 'EZ-Bar Curl'),
+  squat: lift('Barbell Rack Squat', '6-8', 'Hack Squat', 'Cybex Leg Press', 'Bulgarian Split Squat'),
+  rdl: lift('Romanian Deadlift', '8-10', 'Seated Leg Curl', 'Lying Leg Curl', 'DB RDL'),
+  legs: lift('Seated Leg Curl / Walking Lunges', '10-12', 'Leg Extension Machine', 'Step-Ups'),
+  calf: lift('Standing / Seated Calf Raise', '12-15', 'Leg Press Calf Press', 'DB Calf Raise'),
+  core: lift('Hanging Knee / Leg Raise', 'controlled reps', 'Weighted Plank', 'Cable Crunch', 'Progressive Plank'),
+  ohp: lift('DB Overhead Press', '', 'Machine Shoulder Press', 'Seated Barbell OHP'),
+  plank: lift('Plank', '', 'Weighted Plank', 'Side Plank')
 };
 const BASELINE = { push: 12, pull: 3 };
+const ACTIVITIES = {
+  run: ['WARMUP / COOLDOWN', 'FULL RUN', 'NIGHT / FUN RUN', 'RUN CLUB'],
+  climb: ['SRC', 'GYM', 'OUTDOOR'],
+  sport: ['Tennis', 'Basketball', 'Badminton', 'Hike', 'Swim', 'Pickup Lift', 'Sports w/ Friends', 'Custom']
+};
 
 const once = (short, title, icon) => ({ type: 'once', short, title, icon });
 const count = (short, title, target, icon) => ({ type: 'count', short, title, target, icon });
@@ -151,5 +181,5 @@ const SHOP = [
 ];
 const TILE_ICONS = ['star', 'shoe', 'tent', 'scroll', 'pullbar', 'dumbbell', 'chalk', 'russian', 'phys130b', 'phys135b', 'chem', 'bookIcon', 'gear', 'coin', 'heart', 'potion', 'crown', 'lantern'];
 
-window.QDATA = { QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, CLASSES, PLAN, SESSIONS, EXERCISES, BASELINE, BINGO, SHOP, TILE_ICONS };
+window.QDATA = { QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, CLASSES, PLAN, SESSIONS, EXERCISES, BASELINE, ACTIVITIES, BINGO, SHOP, TILE_ICONS };
 })();
