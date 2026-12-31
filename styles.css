@@ -393,6 +393,13 @@ details p { padding-block: 6px; }
 .route-time { display: block; color: var(--amber); margin-bottom: 4px; font: 12px/1.4 var(--head); }
 .route p { color: #b9c7de; }
 .route .marker { color: var(--cyan); font: 12px/1.4 var(--head); }
+.rhythm { margin-top: 10px; border-top: 2px solid #29334b; padding-top: 9px; display: grid; gap: 6px; font-size: 18px; }
+.rhythm .switch { min-height: 44px; padding-block: 2px; }
+.rhythm-target { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; padding: 8px; border: 0; background: #102531; text-align: left; box-shadow: inset 3px 0 #1d6f80; }
+.rhythm-target .head { color: var(--cyan); font-size: 11px; }
+.rhythm-link { font-size: 12px; margin-block: 9px 3px; }
+#focus-sprint, #learn-queue { scroll-margin-top: 12px; }
+#focus-sprint { scroll-margin-bottom: 110px; }
 
 .desktop-group { display: contents; }
 .savebar { order: 1; }

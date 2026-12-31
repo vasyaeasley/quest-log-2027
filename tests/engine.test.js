@@ -139,7 +139,7 @@ test('penalty requires movement or learning plus two quests, reclaims soul only 
 
 test('only the recommended gym split advances the queue, including after reload', () => {
   fresh();
-  const gym = date => E.compass(date).route.find(x => !x.cid).note;
+  const gym = date => E.compass(date).route.find(x => x.title === 'SRC OPEN' || x.note.includes('SRC Gym:')).note;
   function finish(id, week = 1) {
     const plan = QDATA.SESSIONS.find(s => s.id === id);
     for (const e of plan.order) if (e !== plan.optional) E.toggleExercise(week, id, e);
@@ -161,6 +161,74 @@ test('only the recommended gym split advances the queue, including after reload'
   for (const d of ['2027-01-08', '2027-01-09', '2027-01-10']) assert.match(gym(d), /Hamstrings, Glutes/);
   finish('L');
   assert.deepEqual([E.S.lastGym, E.S.nextGym], ['L', 'P']);
+});
+
+test('weekend rest is per game day and prevents misses and Sunday strikes without awarding a save', () => {
+  for (const date of ['2027-01-09', '2027-01-10']) {
+    fresh({ created: start, lastDay: date, hero: { streak: 7, loose: 50, wards: 1 } });
+    const before = { ...E.S.hero };
+    assert.ok(E.toggleWeekendRest());
+    E.load(date);
+    const c = E.compass();
+    assert.ok(c.resting);
+    assert.equal(c.route[0].title, 'WAKE ANCHOR');
+    assert.equal(c.targets.length, 1);
+    assert.match(c.route.map(x => x.note).join(' '), /Rest, Stretching & Easy Mobility/);
+    assert.ok(!c.route.some(x => x.action === 'run' || /SRC OPEN|MORNING RUN/.test(x.title)));
+    assert.deepEqual(E.settle(E.addDays(date, 1)), [{ type: 'rest', d: date }]);
+    assert.deepEqual(E.S.hero, before);
+    assert.equal(E.S.days[date].saved, false);
+    assert.ok(!E.compass().resting);
+    assert.equal(E.S.bosses.W1.struck, false);
+  }
+  fresh({ created: start, lastDay: '2027-01-10', hero: { streak: 7 } });
+  E.toggleWeekendRest(); E.toggleWeekendRest();
+  assert.deepEqual(E.settle('2027-01-11').map(x => x.type), ['miss', 'boss']);
+  assert.equal(E.toggleWeekendRest(), false);
+});
+
+test('morning anchors reflect actual work, including undo, without changing the save gate', () => {
+  fresh({ lastDay: '2027-01-09' });
+  assert.equal(E.compass().anchor, false);
+  run();
+  assert.ok(E.compass().anchor);
+  E.undoActivity(E.today().activities[0].id);
+  assert.equal(E.compass().anchor, false);
+  E.completeLearn('chem');
+  assert.ok(E.compass().anchor);
+  E.undoLearn('chem');
+  const [a, b] = E.today().quests;
+  E.shrinkQuest(a.id); E.completeQuest(a.id);
+  assert.ok(E.gate().ok && !E.compass().anchor);
+  E.completeQuest(b.id);
+  assert.ok(E.compass().anchor);
+  E.undoQuest(b.id);
+  workout();
+  assert.ok(E.compass().anchor);
+});
+
+test('v1.3.1 weekend migration preserves the active roll, custom repeats and future pool edits', () => {
+  const sat = '2027-01-09', sun = '2027-01-10';
+  const raw = { lastDay: sat, poolsReady: true, templates: [
+    ...QDATA.QUESTS.filter(t => !t.id.startsWith('pool-weekend-')), { id: 'my-repeat', title: 'My repeat', days: [0] }
+  ], days: { [sat]: { made: true, quests: [{ id: 'a', title: 'Already rolled', done: true }] } },
+  settings: { weekend: { sat: { wake: '25:00', open: '16:00', close: '12:00' } } } };
+  fresh(raw);
+  assert.deepEqual(E.S.settings.weekend, QDATA.WEEKEND);
+  assert.equal(E.setWeekend('sun', { wake: '10:00', open: '19:00', close: '18:00' }), false);
+  E.save(); E.load(sat);
+  assert.deepEqual(E.today().quests.map(q => [q.title, q.done]), [['Already rolled', true]]);
+  assert.equal(E.S.templates.filter(t => t.id.startsWith('pool-weekend-')).length, 4);
+  const next = E.tomorrowFirst();
+  E.settle(sun);
+  assert.equal(E.today().quests[0].title, next);
+  const pack = E.today().quests.find(q => q.core === 'pool-weekend-pack');
+  assert.ok(pack && E.today().quests.some(q => q.title === 'My repeat'));
+  assert.ok(E.today().quests.some(q => /pool-weekend-(bingo|reset)/.test(q.core)));
+  E.deleteQuest(pack.id, true); E.load(sun);
+  assert.ok(!E.S.templates.some(t => t.id === 'pool-weekend-pack'));
+  E.settle('2027-01-11');
+  assert.ok(!E.today().quests.some(q => q.core.startsWith('pool-weekend-')));
 });
 
 test('stretch checks never gate workouts; one daily bonus before or after finish, undo until banked', () => {

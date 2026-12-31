@@ -16,6 +16,15 @@ const fromMs = ms => { const d = new Date(ms); return `${d.getUTCFullYear()}-${p
 const addDays = (k, n) => fromMs(toMs(k) + n * 864e5);
 const diffDays = (a, b) => Math.round((toMs(b) - toMs(a)) / 864e5);
 const dow = k => new Date(toMs(k)).getUTCDay();
+const weekendKey = d => dow(d) === 6 ? 'sat' : dow(d) === 0 ? 'sun' : '';
+const validClock = t => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+const minutesOf = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+function clockLabel(min) {
+  const h = Math.floor(min / 60) % 24;
+  return `${h % 12 || 12}:${pad(min % 60)} ${h < 12 ? 'AM' : 'PM'}`;
+}
+const validWake = t => validClock(t) && t > '04:00' && t < '12:30';
+const validHours = (open, close) => validClock(open) && validClock(close) && open >= '04:00' && close > open;
 const mondayOf = k => addDays(k, -((dow(k) + 6) % 7));
 const isKey = k => typeof k === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(k) && fromMs(toMs(k)) === k;
 /* 4:00 AM grace: before that, it is still yesterday */
@@ -32,7 +41,7 @@ const mkDay = d => ({ d, quests: [], learn: {}, saved: false, status: '', xp: 0,
 const mkTile = t => ({ type: t.type, short: t.short, title: t.title, icon: t.icon, done: false, count: 0, target: t.target || 1, subs: (t.subs || []).map(x => ({ t: x, d: false })), paid: false });
 function fresh(today) {
   return {
-    v: VERSION, created: today, lastDay: today, poolsReady: true,
+    v: VERSION, created: today, lastDay: today, poolsReady: true, weekendPoolsReady: true,
     syncMeta: { deviceId: uid(), updatedAt: 0, tombstones: {}, receipts: {} },
     hero: { level: 1, xp: 0, loose: 0, hp: 100, gold: 0, streak: 0, best: 0, saves: 0, free: 2, extra: 0, wards: 0, disc: 0, cursed: false, missRun: 0, soul: null, hollow: null, multBreak: '', life: 0 },
     cat: { quest: 0, learn: 0, train: 0, bingo: 0, boss: 0, focus: 0, chest: 0 },
@@ -43,7 +52,8 @@ function fresh(today) {
     bosses: {}, trophies: [], sessions: {}, workoutLog: [], prs: [], lastGym: '', nextGym: 'P',
     bingo: { tiles: D.BINGO.map(mkTile), lines: [], focus: { week: '', ids: [] } },
     shop: { owned: [], tint: 'amber' }, timer: null,
-    settings: { stakes: 'auto', week: 0, crt: false, reduced: false, muted: false, haptics: true, bedtime: '23:30', ambient: false, compassExpanded: false },
+    settings: { stakes: 'auto', week: 0, crt: false, reduced: false, muted: false, haptics: true, bedtime: '23:30', ambient: false, compassExpanded: false,
+      weekend: { sat: { ...D.WEEKEND.sat }, sun: { ...D.WEEKEND.sun } } },
     flags: { intro: false, armed: false, quarter: false }
   };
 }
@@ -84,6 +94,11 @@ function normalize(raw, today) {
   for (const [d, r] of Object.entries(obj(raw.days))) {
     if (!isKey(d) || !r) continue;
     const day = mkDay(d);
+    if (weekendKey(d) && typeof r.weekendRest?.on === 'boolean') day.weekendRest = { on: r.weekendRest.on };
+    if (weekendKey(d) && r.weekendLoss) {
+      const loss = obj(r.weekendLoss);
+      day.weekendLoss = { loose: int(loss.loose, 0), xp: int(loss.xp, 0), levels: int(loss.levels, 0, 0, 1) };
+    }
     day.quests = arr(r.quests, 200).filter(Boolean).map(normQuest);
     day.rerolled = !!r.rerolled;
     day.activities = arr(r.activities).filter(a => a && Object.hasOwn(D.ACTIVITIES, a.kind) && a.award).map(normActivity).filter(a => a.award);
@@ -109,7 +124,13 @@ function normalize(raw, today) {
   if (Array.isArray(raw.templates)) {
     const templates = arr(raw.templates).filter(Boolean).map(t => ({ id: idOf(t.id), title: str(t.title, 140, 'Quest'), shrink: str(t.shrink, 140), phase: oneOf(t.phase, D.PHASES.map(p => p.id), 'morning'), tier: oneOf(t.tier, ['S', 'M', 'L'], 'M'), pool: !!t.pool, days: arr(t.days, 7).filter(n => Number.isInteger(n) && n >= 0 && n < 7) }));
     // Replace only the old built-in templates, never today's roll or user repeats.
-    if (raw.poolsReady) s.templates = templates;
+    if (raw.poolsReady) {
+      if (!raw.weekendPoolsReady) {
+        const have = new Set(templates.map(t => t.id));
+        templates.push(...s.templates.filter(t => t.id.startsWith('pool-weekend-') && !have.has(t.id)));
+      }
+      s.templates = templates;
+    }
     else s.templates.push(...templates.filter(t => !/^q-(water|targets|class|library|outside|move|pset|pack|lights)$/.test(t.id)));
   }
   const schedule = obj(raw.schedule);
@@ -176,7 +197,12 @@ function normalize(raw, today) {
   if (t.total) s.timer = { total: int(t.total, 1500, 60, 14400), left: int(t.left, 0, 0, 14400), endAt: num(t.endAt, 0, 0, 1e14), running: !!t.running };
   const st = obj(raw.settings);
   Object.assign(s.settings, { stakes: oneOf(st.stakes, ['auto', 'safe', 'hard'], 'auto'), week: int(st.week, 0, 0, 11), crt: !!st.crt, reduced: !!st.reduced, muted: !!st.muted, haptics: st.haptics !== false, ambient: !!st.ambient });
-  if (typeof st.bedtime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(st.bedtime)) s.settings.bedtime = st.bedtime;
+  if (validClock(st.bedtime)) s.settings.bedtime = st.bedtime;
+  for (const key of Object.keys(D.WEEKEND)) {
+    const hours = obj(st.weekend?.[key]), target = s.settings.weekend[key];
+    if (validWake(hours.wake)) target.wake = hours.wake;
+    if (validHours(hours.open, hours.close)) { target.open = hours.open; target.close = hours.close; }
+  }
   s.settings.compassExpanded = !!st.compassExpanded;
   for (const k in s.flags) s.flags[k] = !!obj(raw.flags)[k];
   window.QuestSync.restoreMetadata(s, raw);
@@ -266,10 +292,77 @@ function setSchedule(cid, label, blocks) {
   S.schedule[cid] = [...new Set(blocks.map(m => m.day))].sort();
   save(); return true;
 }
+function setWeekend(key, { wake, open, close }) {
+  if (!Object.hasOwn(D.WEEKEND, key) || !validWake(wake) || !validHours(open, close)) return false;
+  Object.assign(S.settings.weekend[key], { wake, open, close });
+  save(); return true;
+}
+function toggleWeekendRest() {
+  if (!weekendKey(S.lastDay) || isRest(S.lastDay)) return false;
+  const day = today();
+  day.weekendRest = { on: !day.weekendRest?.on };
+  save(); return true;
+}
+function spotlight(date, limit) {
+  const { tiles, focus } = S.bingo;
+  const start = Math.abs(diffDays('1970-01-01', date)) % tiles.length;
+  const ids = new Set(focus.week === mondayOf(date) ? focus.ids : []);
+  tiles.forEach((_, i) => ids.add((start + i) % tiles.length));
+  return [...ids].filter(i => i !== 12 && !tileDone(i)).slice(0, limit);
+}
+function weekendRhythm(date, key, time, classes) {
+  const sat = key === 'sat', day = S.days[date], resting = !!day?.weekendRest?.on;
+  const settings = S.settings.weekend[key], muscles = split(S.nextGym).focus;
+  const wake = minutesOf(settings.wake), open = minutesOf(settings.open), close = minutesOf(settings.close);
+  const targets = spotlight(date, sat && !resting ? 2 : 1);
+  const names = targets.map(i => S.bingo.tiles[i].short).join(' / ');
+  const anchor = !!day && (day.workouts > 0 || day.activities.some(a => a.kind === 'run' || a.kind === 'climb') ||
+    Object.values(day.learn).some(l => l.done) || day.quests.filter(q => q.done).length >= 2);
+  const route = [];
+  const add = (start, end, title, note, action = '') => {
+    if (start < end) route.push({ start, end, title, note, action });
+  };
+  const mobility = 'Rest, Stretching & Easy Mobility';
+  add(240, wake, 'WAKE ANCHOR', sat ? 'Feet on floor + sunlight & water before PC/phone.' :
+    'Keep wake close to weekdays so Monday won’t hit like jet lag.');
+  const focus = sat ? wake : Math.max(wake, 630), midday = sat ? 780 : 750;
+  add(wake, focus, 'EASE IN', 'Sunlight, water and breakfast. Take your time.');
+  if (resting) add(focus, midday, 'SLOW MORNING', mobility);
+  else if (sat) add(wake, midday, 'MORNING RUN', `Outdoor / Long Run · No gym needed. SRC opens at ${clockLabel(open)}.`, 'run');
+  else add(focus, midday, 'MORNING FOCUS', 'Homework overflow & weak-spot review · 45–90 min, phone away.', 'sprint');
+  const admin = !names ? 'Errands, a little tidying or time for fun.' : resting ? 'One light step or a small errand.' :
+    sat ? 'Take a tile step, run errands or have fun.' : 'Groceries, meal prep, laundry, room reset or one Bingo step.';
+  const adminEnd = Math.max(open, midday + 30);
+  add(midday, adminEnd, sat ? 'BINGO SPOTLIGHT' : 'LIFE ADMIN RESET',
+    names ? `${names} · ${admin}` : admin, targets.length ? 'bingo' : '');
+  // Sunday prep is a reminder inside the evening, not an early closure of the SRC.
+  const prep = 1230;
+  if (resting) add(adminEnd, sat ? close : prep, 'RECOVERY', mobility);
+  else if (sat) add(open, close, 'SRC OPEN', `Climb (The Rock) or ${muscles}. Skip heavy back work right after a hard climb.`);
+  else {
+    add(open, close, 'SRC OPEN', `Climb with friends (belay 5:30–9:30 PM), ${muscles}, or rest & stretching.`);
+    add(Math.max(close, adminEnd), prep, 'WIND DOWN', 'Free time, dinner or a gentle stretch.');
+  }
+  if (sat) add(Math.max(close, adminEnd), 1680, 'EARNED FREE TIME', 'PC or friends, guilt-free once your anchors feel covered.');
+  else {
+    const monday = addDays(date, 1);
+    const first = !isRest(monday) && S.schedule.blocks.filter(m => m.day === 1).sort((a, b) => a.start - b.start)[0];
+    const preview = first ? `${clockLabel(first.start)} ${S.schedule.labels[first.cid]}` : isRest(monday) ? 'Rest Shrine' : 'no classes';
+    const gym = !resting && time >= prep && time >= open && time < close ? ` SRC open until ${clockLabel(close)}.` : '';
+    add(prep, 1680, 'SUNDAY PREP', `5-min Monday pack: clothes, bag & shoes. Monday: ${preview}.${resting ? '' : ` Up next: ${muscles}.`}${gym} Wind down by the fire.`);
+  }
+  for (const m of classes) route.push({ ...m, title: S.schedule.labels[m.cid], note: m.kind + (m.zoom ? ' · ZOOM / ONLINE' : '') });
+  route.sort((a, b) => a.start - b.start);
+  const active = route.filter(m => m.start <= time && time < m.end);
+  const current = active.find(m => m.cid) || active.at(-1);
+  return { route, time, current, next: route.find(m => m.start > time), weekend: true, resting, targets, anchor };
+}
 function compass(date = S.lastDay, now = new Date()) {
   const day = dow(date), rest = isRest(date);
   const time = (now.getHours() + (now.getHours() < 4 ? 24 : 0)) * 60 + now.getMinutes();
   const classes = rest ? [] : S.schedule.blocks.filter(m => m.day === day).sort((a, b) => a.start - b.start);
+  const key = weekendKey(date);
+  if (key && !rest) return weekendRhythm(date, key, time, classes);
   const route = [], tips = D.WINDOWS[day] || [], muscles = split(S.nextGym).focus;
   const escape = day === 3 && classes.some(m => m.cid === 'russian' && m.zoom && m.start === 600 && m.end === 650);
   const defaults = D.MEETINGS.filter(m => m.day === day);
@@ -277,7 +370,7 @@ function compass(date = S.lastDay, now = new Date()) {
     t.cid === m.cid && t.start === m.start && t.end === m.end && t.zoom === m.zoom));
   let gap = 0, end = 240;
   if (!classes.length) route.push({ start: 240, end: 1680, title: rest ? 'MLK REST SHRINE' : 'WIDE OPEN',
-    note: rest ? 'No classes. Rest or light the fire if you like.' : `Long run, climb, ${muscles}, or stretch. A rest day is fine too.` });
+    note: rest ? 'No classes. Rest or light the fire if you like.' : 'Long run, climb, catch-up study, or rest.' });
   classes.forEach((m, i) => {
     const next = classes[i + 1];
     route.push({ ...m, title: S.schedule.labels[m.cid], note: [m.kind, m.zoom && 'ZOOM / ONLINE'].filter(Boolean).join(' · ') });
@@ -302,6 +395,11 @@ function dailyTemplates(d) {
     const group = eligible.filter(t => t.phase === id), pool = group.filter(t => t.pool);
     const start = (seed + i * 7) % (pool.length || 1);
     const pick = pool.slice(start).concat(pool.slice(0, start)).slice(0, 1 + ((seed + i) & 1));
+    const weekend = pool.filter(t => t.id.startsWith('pool-weekend-'));
+    if (weekend.length && (id !== 'morning' || seed % 3 !== 0)) {
+      const anchor = weekend[Math.abs(seed) % weekend.length];
+      if (!pick.includes(anchor)) pick[0] = anchor;
+    }
     return [...pick, ...group.filter(t => !t.pool)];
   });
 }
@@ -822,9 +920,10 @@ function settle(target) {
   if (diffDays(S.lastDay, target) > 400) { S.lastDay = target; save(); return events; }
   while (S.lastDay < target) {
     const d = S.lastDay, day = dayRec(d), next = addDays(d, 1), hard = hardcore(d);
+    const before = hard && weekendKey(d) && !day.weekendRest?.on ? { loose: h.loose, xp: h.xp, level: h.level } : null;
     if (!day.saved) {
       if (!hard || d === S.created) day.status = 'safe';
-      else if (isRest(d)) { day.status = 'rest'; events.push({ type: 'rest', d }); }
+      else if (isRest(d) || day.weekendRest?.on) { day.status = 'rest'; events.push({ type: 'rest', d }); }
       else if (h.wards > 0) { h.wards--; day.status = 'ward'; events.push({ type: 'ward', d }); }
       else {
         day.status = 'missed'; h.missRun++;
@@ -842,11 +941,15 @@ function settle(target) {
       }
     }
     const b = bossAt(d);
-    if (hard && d === b.end && !b.dead && !b.struck && d !== S.created) {
+    if (hard && !day.weekendRest?.on && d === b.end && !b.dead && !b.struck && d !== S.created) {
       b.struck = true;
       const xp = drainXP(PEN.bossXp), r = hurt(PEN.bossHp);
       events.push({ type: 'boss', d, name: b.name, sprite: b.sprite, xp, hp: r.dmg });
       if (r.hollow) events.push({ type: 'hollow', d, level: h.level });
+    }
+    // Another offline device may have marked this date as a rest day.
+    if (before && (day.status === 'missed' || day.status === 'ward' || b.struck && b.end === d)) {
+      day.weekendLoss = { loose: before.loose - h.loose, xp: before.xp - h.xp, levels: before.level - h.level };
     }
     /* unfinished one-off quests carry over at half XP; dailies respawn on their own */
     if (day.made) day.quests.filter(q => !q.core && !q.done && !q.deferred).forEach(q => S.queue.push({ ...normQuest(q), overdue: true, due: next }));
@@ -895,7 +998,7 @@ function reset() { previousSave = null; S = fresh(gameDay()); save(); }
 
 window.QuestEngine = {
   KEY, get S() { return S; }, get memoryOnly() { return memoryOnly; }, onEmit(f) { emit = f; },
-  load, save, reset, exportJSON, importJSON, normalize, applySync, compass, setSchedule,
+  load, save, reset, exportJSON, importJSON, normalize, applySync, compass, setSchedule, setWeekend, toggleWeekendRest, clockLabel,
   finishIntro() { S.flags.intro = true; persist(); },
   gameDay, addDays, diffDays, dow, mondayOf, need, rank, multFor, multToday, hardcore, isRest, inQuarter, shields, weekOf, bossAt, scheduled,
   today, counts, gate, fullClear, previewSave, tomorrowFirst, lightCampfire, settle, checkArmed, quarterStats, claimQuarter,
@@ -1153,9 +1256,9 @@ function syncScene() {
 /* ---------- CAMP ---------- */
 const xpOf = n => Math.round(n * (H().cursed ? D.PENALTY.curse : 1));
 function bossHtml() {
-  const b = UI.fakeBoss || E.bossAt(), left = E.diffDays(S().lastDay, b.end), hard = E.hardcore();
-  const when = b.dead ? 'Slain. Trophy on the Stats shelf.' : !hard ? b.taunt : left <= 0 ? 'Strikes tonight: -15 HP, -50 XP' : `Strikes ${nice(b.end)} night`;
   const day = E.today();
+  const b = UI.fakeBoss || E.bossAt(), left = E.diffDays(S().lastDay, b.end), hard = E.hardcore() && !day.weekendRest?.on;
+  const when = b.dead ? 'Slain. Trophy on the Stats shelf.' : day.weekendRest?.on ? 'Rest Mode · No strike tonight.' : !hard ? b.taunt : left <= 0 ? 'Strikes tonight: -15 HP, -50 XP' : `Strikes ${nice(b.end)} night`;
   return `<div class="boss"><span id="boss-slot"></span><div class="grow"><div class="nm">${esc(b.name)}</div><div class="hpbar" role="img" aria-label="Boss HP ${b.hp} of ${b.max}"><i style="width:calc((100% - 6px)*${(b.hp / b.max).toFixed(3)})"></i><span>${b.dead ? 'DEFEATED' : `${b.hp} / ${b.max}`}</span></div><div class="small ${hard && !b.dead && left <= 1 ? 'red' : 'muted'}">${esc(when)}</div></div>
     <div class="boss-log small"><p>Every quest, class, workout &amp; activity strikes the boss.</p>
     <button class="text-btn cyan" data-act="hits" aria-expanded="${!!UI.hits}">TODAY / ${day.dmg} DMG ${UI.hits ? '-' : '+'}</button>
@@ -1198,7 +1301,7 @@ function addHtml() {
 }
 function learnHtml() {
   const day = E.today(), h = H();
-  return `<div class="section"><h2>${img('scroll', 24)}LEARN QUEUE<span class="end">${E.counts().learn}/4</span></h2>
+  return `<div class="section" id="learn-queue" tabindex="-1"><h2>${img('scroll', 24)}LEARN QUEUE<span class="end">${E.counts().learn}/4</span></h2>
     <div class="panel well" style="padding:6px 14px"><button class="switch" role="switch" aria-checked="${S().living}" id="lrm-all" data-act="living"><span class="tog"></span><span class="grow"><span class="head" style="font-size:13px">LIVING ROOM MODE</span><br><span class="small muted">PC closed: +25 XP, +10 DMG</span></span>${img('potion', 32)}</button>
     <div class="row small" style="padding-bottom:9px"><span class="disc" role="img" aria-label="Discipline ${h.disc} of 3">${[0, 1, 2].map(i => `<i class="${i < h.disc ? 'on' : ''}"></i>`).join('')}</span><span class="muted">Fill 3: +10 HP, +30 gold</span></div></div>
     ${D.CLASSES.map(c => {
@@ -1219,7 +1322,7 @@ function timerHtml() {
     <button class="btn primary block" data-act="t-start">START SPRINT</button>`;
   else { const l = E.timerLeft(); b = `<div class="timer"><span id="t-glass">${img('hourglass', 48)}</span><div class="grow"><div class="clock" id="t-clock" role="timer">${mmss(l)}</div></div></div><div class="meter"><i id="t-bar" style="width:calc((100% - 6px)*${(1 - l / t.total).toFixed(3)})"></i></div>
     <div class="btns"><button class="btn" data-act="t-pause">${t.running ? 'PAUSE' : 'RESUME'}</button><button class="btn danger" data-act="t-drop">ABANDON</button></div>`; }
-  return `<div class="section"><h2>${img('hourglass', 24)}FOCUS SPRINT<span class="end">${E.today().sprints ? `${E.today().sprints} TODAY` : '+20 XP'}</span></h2><div class="panel form">${b}</div></div>`;
+  return `<div class="section" id="focus-sprint" tabindex="-1"><h2>${img('hourglass', 24)}FOCUS SPRINT<span class="end">${E.today().sprints ? `${E.today().sprints} TODAY` : '+20 XP'}</span></h2><div class="panel form">${b}</div></div>`;
 }
 function saveHtml() {
   const day = E.today(), h = H(), g = E.gate(), p = E.previewSave();
@@ -1229,19 +1332,33 @@ function saveHtml() {
   else { label = 'DAY SAVED<small>'; sub = 'You can stop here. See the recap.'; }
   return `<div class="savebar"><button class="btn block fire ${day.saved && !h.loose ? 'good' : 'primary'} ${cls}" id="btn-save" data-act="save"${!day.saved && !g.ok ? ' aria-disabled="true"' : ''}>${img('camp', 32)}<span>${label}${sub}</small></span></button></div>`;
 }
-function clockLabel(min) {
-  const h = Math.floor(min / 60) % 24;
-  return `${h % 12 || 12}:${String(min % 60).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+const clockLabel = E.clockLabel;
+function rhythmLinks(action) {
+  if (action === 'run') return '<button class="btn rhythm-link" data-act="rhythm-run">LOG RUN</button>';
+  if (action === 'sprint') return '<div class="seg"><button class="btn rhythm-link" data-act="rhythm-focus" data-v="learn-queue">LEARN</button><button class="btn rhythm-link" data-act="rhythm-focus" data-v="focus-sprint">SPRINT</button></div>';
+  if (action === 'bingo') return '<button class="btn rhythm-link" data-act="tab" data-v="bingo">OPEN BINGO</button>';
+  return '';
+}
+function weekendHtml({ time, targets, resting, anchor, current }, expanded) {
+  const morning = time < 780;
+  const target = (expanded || morning) && targets.length ? `<button class="rhythm-target" data-act="tab" data-v="bingo">
+    <span class="head">WEEKEND BINGO TARGET</span>${targets.map(i => esc(S().bingo.tiles[i].short)).join(' · ')} →</button>` : '';
+  const nudge = anchor ? 'ANCHOR HIT · Free time unlocked.' : morning && !resting ? 'Morning anchor first — earn the PC later.' : '';
+  return `<div class="rhythm">
+    ${nudge ? `<span class="${anchor ? 'cyan' : 'amber'}">${nudge}</span>` : ''}${target}
+    ${expanded ? '' : rhythmLinks(current?.action)}
+    <button class="switch" data-act="weekend-rest" role="switch" aria-checked="${resting}"><span class="tog"></span>Weekend Rest Mode</button>
+    ${resting ? '<span class="cyan">Today only · No HP or streak loss if you skip. No automatic save.</span>' : ''}</div>`;
 }
 function compassHtml() {
-  const { route, current, next, time, nudge } = E.compass(), focus = current || next;
+  const compass = E.compass(), { route, current, next, time, nudge, weekend } = compass, focus = current || next;
   const expanded = S().settings.compassExpanded;
   const countdown = current?.cid ? `${current.zoom ? 'Zoom' : 'Class'} ends in ${current.end - time}m` :
     next ? `${next.title} in ${next.start - time}m` : '';
   UI.compassMinute = time;
   const item = m => `<li class="${m === current ? 'here' : ''}">
     <span class="route-time">${clockLabel(m.start)}${m.end === 1680 ? '+' : ' – ' + clockLabel(m.end)}</span>
-    <strong>${esc(m.title)}</strong><p>${esc(m.note)}</p></li>`;
+    <strong>${esc(m.title)}</strong><p>${esc(m.note)}</p>${rhythmLinks(m.action)}</li>`;
   const timeline = [];
   for (const m of route) {
     if (m === focus && !current) timeline.push(`<li class="marker">NOW · ${clockLabel(time)}</li>`);
@@ -1252,7 +1369,7 @@ function compassHtml() {
     <span class="row"><span class="head cyan">NEXT UP</span><span class="grow small">${esc(countdown)}</span>${expanded ? '−' : '+'}</span>
     <span>${esc(focus.title)} · ${esc(focus.note)}</span>
     ${nudge ? '<span class="escape-room">ZOOM ESCAPE · Pack your bag and leave the bedroom before launching Steam.</span>' : ''}
-    </button>${expanded ? `<ol class="route">${timeline.join('')}</ol><p class="muted small">Suggestions only. Swap plans freely.</p>` : ''}`;
+    </button>${weekend ? weekendHtml(compass, expanded) : ''}${expanded ? `<ol class="route">${timeline.join('')}</ol><p class="muted small">Suggestions only. Swap plans freely.</p>` : ''}`;
 }
 RENDER.camp = () => {
   const day = E.today(), now = phaseNow(), w = E.weekOf();
@@ -1751,6 +1868,16 @@ function cloudHtml() {
       <button class="btn good" data-act="sync-now">SYNC NOW</button>
       <button class="btn" data-act="sync-clear">Disconnect &amp; Clear Token</button>` : ''}</div>`;
 }
+function weekendSettings() {
+  return `<p class="small muted">Keep wake targets near your 10 AM weekday rhythm. SRC hours may change on holidays. Belay Wall: Sunday–Thursday 5:30–9:30 PM.</p>
+    ${['sat', 'sun'].map(key => {
+      const name = key === 'sat' ? 'Saturday' : 'Sunday';
+      const input = (field, label) => `<label class="f">${label}<input class="in" id="${key}-${field}" type="time" aria-label="${name} ${label}" required value="${S().settings.weekend[key][field]}"></label>`;
+      return `<div class="well section meeting"><h3 class="cyan">${name}</h3>${input('wake', 'Wake target')}
+        <div class="two">${input('open', 'SRC opens')}${input('close', 'SRC closes')}</div>
+        <button class="btn" data-act="save-weekend" data-v="${key}">SAVE ${name.toUpperCase()}</button></div>`;
+    }).join('')}<p class="small muted">Turn on Weekend Rest Mode in Next Up for just that Saturday or Sunday.</p>`;
+}
 function settingsModal() {
   const sw = (k, n, on, sub = '') => `<button class="switch" role="switch" id="sw-${k}" aria-checked="${on}" data-act="setting" data-v="${k}"><span class="tog"></span><span>${n}${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span></button>`;
   const modal = openModal({ title: 'SETTINGS', icon: 'gear', render: () => {
@@ -1762,7 +1889,9 @@ function settingsModal() {
       <button class="btn" data-act="pools">EDIT QUEST POOLS</button>
       <label class="f">BEDTIME TARGET<input type="time" class="in" data-in="bedtime" value="${s.bedtime}" required></label>${sw('ambient', 'Bedtime wind & embers', s.ambient)}</div>
     <div class="section"><h3 class="amber">TRAINING SANDBOX</h3><p class="small muted">Visual previews only. Your save is never touched.</p><div class="two">${[['dmg', 'TEST DAMAGE'], ['curse', 'CURSED'], ['hollow', 'HOLLOWED'], ['shield', 'SHIELD BREAK'], ['level', 'LEVEL UP'], ['boss', 'PREVIEW BOSS'], ['penalty', 'Preview Penalty Zone'], ['bed', 'Preview Bedtime'], ['hero', 'Preview Hero Tiers (Lv 1–20)']].map(([v, n]) => `<button class="btn" data-act="sandbox" data-v="${v}">${n}</button>`).join('')}</div></div>
-    <div class="section"><h3 class="amber">CLASS SCHEDULE</h3>${sw('compassExpanded', 'Expand Day Compass', s.compassExpanded, 'Suggested windows never cost HP.')}
+    <div class="section"><h3 class="amber">DAY COMPASS</h3>${sw('compassExpanded', 'Expand Day Compass', s.compassExpanded, 'Suggested windows never cost HP.')}
+      ${weekendSettings()}</div>
+    <div class="section"><h3 class="amber">CLASS SCHEDULE</h3>
       <p class="small muted">Edit labels, days, times and Zoom. Class days count toward the full-clear chest.</p>
       ${D.CLASSES.map(c => `<button class="btn" data-act="sched" data-v="${c.id}"><span class="grow" style="color:${c.color}">${esc(S().schedule.labels[c.id])}</span>${S().schedule[c.id].map(d => DAYN[d]).join(' ') || 'EDIT'}</button>`).join('')}</div>
     <div class="section"><h3 class="amber">DISPLAY AND SOUND</h3><div>${sw('crt', 'CRT scanlines', s.crt)}${sw('reduced', 'Reduced motion', s.reduced)}${sw('sound', 'Sound', !s.muted)}${navigator.vibrate ? sw('haptics', 'Vibration', s.haptics) : ''}</div>
@@ -1832,6 +1961,22 @@ async function wake(on) {
   } catch (e) { lock = null; }
 }
 const ACT = {
+  'save-weekend': el => {
+    const key = el.dataset.v, read = field => $(`#${key}-${field}`).value;
+    if (!E.setWeekend(key, { wake: read('wake'), open: read('open'), close: read('close') })) {
+      return nope(el, 'Wake after 4 AM and before 12:30 PM. SRC must open from 4 AM onward and close later the same day.');
+    }
+    render(); toast('Weekend hours saved.');
+  },
+  'weekend-rest': () => {
+    if (!E.toggleWeekendRest()) return;
+    render(); $('[data-act="weekend-rest"]').focus({ preventScroll: true });
+  },
+  'rhythm-run': () => { ACT.tab($('#nav-train')); activityModal('run'); },
+  'rhythm-focus': el => {
+    const section = $('#' + el.dataset.v);
+    section.focus({ preventScroll: true }); section.scrollIntoView({ block: 'start' });
+  },
   compass: () => {
     S().settings.compassExpanded = !S().settings.compassExpanded;
     E.save(); $('#compass').innerHTML = compassHtml();
