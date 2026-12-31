@@ -37,7 +37,7 @@ function fresh(today) {
     cat: { quest: 0, learn: 0, train: 0, bingo: 0, boss: 0, focus: 0, chest: 0 },
     days: {}, queue: [], templates: D.QUESTS.map(q => ({ ...q, days: q.days.slice() })),
     schedule: { phys130b: [2, 4, 5], phys135b: [1, 3, 4, 5], chem: [2, 3, 4], russian: [1, 2, 3, 4] }, topics: Object.fromEntries(D.CLASSES.map(c => [c.id, ''])), living: false,
-    bosses: {}, trophies: [], sessions: {}, workoutLog: [], prs: [],
+    bosses: {}, trophies: [], sessions: {}, workoutLog: [], prs: [], lastGym: '', nextGym: 'P',
     bingo: { tiles: D.BINGO.map(mkTile), lines: [], focus: { week: '', ids: [] } },
     shop: { owned: [], tint: 'amber' }, timer: null,
     settings: { stakes: 'auto', week: 0, crt: false, reduced: false, muted: false, haptics: true, bedtime: '23:30', ambient: false },
@@ -107,12 +107,22 @@ function normalize(raw, today) {
   s.trophies = arr(raw.trophies, 300).filter(Boolean).map(t => ({ id: idOf(t.id), name: str(t.name, 40), sprite: str(t.sprite, 20).replace(/\W/g, '') || 'slime', day: isKey(t.day) ? t.day : today }));
   for (const b of Object.values(s.bosses)) {
     const current = D.ENCOUNTERS[b.week - 1] || (b.week === 0 ? D.TRAINING_BOSS : null);
-    if (current) { b.name = current.name; b.sprite = current.sprite; }
+    if (current) { b.name = current.name; b.sprite = current.sprite; b.taunt = current.taunt; }
     b.bounty = normAward(obj(obj(raw.bosses)[b.id]).bounty);
+  }
+  for (const t of s.trophies) {
+    const b = s.bosses[t.id] || D.ENCOUNTERS.find(e => e.id === t.id);
+    if (b) { t.name = b.name; t.sprite = b.sprite; }
   }
   for (const [k, v] of Object.entries(obj(raw.sessions))) if (/^W([1-9]|10)-[ABCPRLH]$/.test(k) && v) {
     const x = s.sessions[k] = { sets: {}, actual: {}, swaps: {}, done: isKey(v.done) ? v.done : '', times: int(v.times, 0) };
-    for (const e of split(k.slice(-1)).order) {
+    const id = k.slice(-1);
+    // v1.1 created empty sessions just by viewing a card. Only keep its plan if used.
+    if (gymCycle.includes(id) && (v.legacy || !raw.nextGym)) {
+      x.legacy = !!x.done || legacyOrders[id].some(e => arr(obj(v.sets)[e], 12).some(Boolean) ||
+        normSets(obj(v.actual)[e]).some(a => a.lb !== null || a.reps !== null) || !!obj(v.swaps)[e]);
+    }
+    for (const e of exerciseOrder(id, x)) {
       x.sets[e] = arr(obj(v.sets)[e], 12).map(Boolean);
       x.actual[e] = normSets(obj(v.actual)[e]);
       x.swaps[e] = str(obj(v.swaps)[e], 60);
@@ -120,6 +130,9 @@ function normalize(raw, today) {
   }
   s.workoutLog = arr(raw.workoutLog).filter(w => w && isKey(w.d)).map(w => ({ d: w.d, k: str(w.k, 8).replace(/[^\w-]/g, ''), xp: int(w.xp, 0),
     lifts: arr(w.lifts, 5).filter(Boolean).map(l => ({ name: str(l.name, 60), sets: normSets(l.sets), pr: !!l.pr })) }));
+  const previous = s.workoutLog.filter(w => /-[PRL]$/.test(w.k)).at(-1);
+  s.lastGym = oneOf(raw.lastGym, gymCycle, previous?.k.slice(-1) || '');
+  s.nextGym = oneOf(raw.nextGym, gymCycle, following(s.lastGym));
   s.prs = arr(raw.prs).filter(p => p && isKey(p.d) && (p.k === 'push' || p.k === 'pull')).map(p => ({ d: p.d, k: p.k, r: int(p.r, 0, 0, 999), pr: !!p.pr, award: normAward(p.award) }));
   const rb = obj(raw.bingo), rt = arr(rb.tiles, 25);
   if (rt.length === 25) s.bingo.tiles = rt.map((t, i) => {
@@ -397,16 +410,27 @@ function undoLearn(cid) {
 
 /* ---------- training ---------- */
 const sessKey = (w, s) => `W${w}-${s}`;
+const gymCycle = ['P', 'R', 'L'];
+const following = id => gymCycle[(gymCycle.indexOf(id) + 1) % gymCycle.length];
+const legacyOrders = {
+  P: ['incline', 'push', 'press', 'raise', 'rope'],
+  R: ['pull', 'row', 'lat', 'face', 'curl'],
+  L: ['squat', 'rdl', 'legs', 'calf', 'core']
+};
 const split = s => D.SESSIONS.find(x => x.id === s) || D.SESSIONS[3]; // A/B/C saves used the home circuit.
-const targets = (w, e) => {
+const exerciseOrder = (s, x) => x.legacy ? legacyOrders[s] : split(s).order;
+const targets = (w, e, x) => {
   const plan = D.PLAN[w - 1];
-  return e === 'plank' ? [plan.plank] : plan[e] || Array(3).fill(D.EXERCISES[e].target);
+  if (e === 'drop' && (!x?.swaps.drop || x.swaps.drop === D.EXERCISES.drop.name)) return ['All out'];
+  if (plan[e]) return e === 'plank' ? [plan.plank] : plan[e];
+  const target = x?.legacy && e === 'row' ? '8-10' : x?.legacy && e === 'core' ? 'controlled reps' : D.EXERCISES[e].target;
+  return Array(x?.legacy ? 3 : 2).fill(target);
 };
 function session(w, s) {
   const k = sessKey(w, s);
   const cur = S.sessions[k] || (S.sessions[k] = { sets: {}, actual: {}, swaps: {}, done: '', times: 0 });
-  for (const e of split(s).order) {
-    const n = targets(w, e).length;
+  for (const e of exerciseOrder(s, cur)) {
+    const n = targets(w, e, cur).length;
     if (!cur.sets[e] || cur.sets[e].length !== n) cur.sets[e] = Array(n).fill(false);
     if (!cur.actual[e] || cur.actual[e].length !== n) cur.actual[e] = Array.from({ length: n }, () => ({ lb: null, reps: null }));
   }
@@ -448,23 +472,37 @@ function liftHistory() {
 }
 function toggleSet(w, s, e, i) { const x = session(w, s); if (x.done) return null; x.sets[e][i] = !x.sets[e][i]; done(); return x.sets[e][i]; }
 function toggleExercise(w, s, e) { const x = session(w, s); if (x.done) return null; const to = !x.sets[e].every(Boolean); x.sets[e] = x.sets[e].map(() => to); done(); return to; }
-const sessionReady = (w, s) => Object.values(session(w, s).sets).every(a => a.every(Boolean));
+function sessionReady(w, s) {
+  const x = session(w, s);
+  return exerciseOrder(s, x).every(e => (!x.legacy && split(s).optional === e) || x.sets[e].every(Boolean));
+}
 function finishSession(w, s) {
   const x = session(w, s); if (x.done || !sessionReady(w, s)) return null;
   const history = liftHistory(), lifts = [];
-  for (const e of split(s).order) {
+  for (const e of exerciseOrder(s, x)) {
     const name = x.swaps[e] || D.EXERCISES[e].name, sets = x.actual[e];
+    if (!x.legacy && split(s).optional === e && !x.sets[e].some(Boolean) && !sets.some(set => set.reps || set.lb !== null)) continue;
     if (sets.some(set => set.lb !== null && !set.reps)) return null;
     const old = history.get(name), { max, volume } = liftStats({ name, sets });
     lifts.push({ name, sets, pr: !!old?.max && (max > old.max || volume > old.volume) });
   }
   const r = award({ ...R.workout, cat: 'train', label: split(s).name, crit: true, fixed: true });
   x.done = S.lastDay; x.times++; today().workouts++;
+  // Remember what was done independently of the outstanding recommendation.
+  if (gymCycle.includes(s)) {
+    S.lastGym = s;
+    if (s === S.nextGym) S.nextGym = following(s);
+  }
   S.workoutLog.push({ d: S.lastDay, k: sessKey(w, s), xp: r.a.xp, lifts });
   r.records = lifts.filter(l => l.pr).map(l => l.name);
   r.combo = hybrid(); done(); return r;
 }
-function repeatSession(w, s) { const x = session(w, s); if (!x.done || x.done === S.lastDay) return false; x.done = ''; x.actual = {}; for (const e in x.sets) x.sets[e].fill(false); done(); return true; }
+function repeatSession(w, s) {
+  const x = session(w, s);
+  if (!x.done || x.done === S.lastDay) return false;
+  x.done = ''; x.actual = {}; x.sets = {}; x.legacy = false;
+  session(w, s); done(); return true;
+}
 const bestPR = k => S.prs.filter(p => p.k === k).reduce((m, p) => Math.max(m, p.r), D.BASELINE[k]);
 function logPR(k, reps) {
   reps = Math.floor(Number(reps)); if (!(reps > 0 && reps < 1000)) return null;
@@ -732,7 +770,7 @@ window.QuestEngine = {
   gameDay, addDays, diffDays, dow, mondayOf, need, rank, multFor, multToday, hardcore, isRest, inQuarter, shields, weekOf, bossAt, scheduled,
   today, counts, gate, fullClear, previewSave, tomorrowFirst, lightCampfire, settle, checkArmed, quarterStats, claimQuarter,
   completeQuest, undoQuest, shrinkQuest, deferQuest, deleteQuest, addQuest, setLearnText, toggleLiving, completeLearn, undoLearn,
-  session, targets, swap, setActual, liftHistory, toggleSet, toggleExercise, sessionReady, finishSession, repeatSession, bestPR, logPR, undoPR,
+  session, targets, exerciseOrder, swap, setActual, liftHistory, toggleSet, toggleExercise, sessionReady, finishSession, repeatSession, bestPR, logPR, undoPR,
   logActivity, undoActivity, bingoLabel, editPool, reroll,
   LINES, tileDone, bingoStats, settleBingo, editTile, focusIds, toggleFocus, shopState, buy, timerLeft, startTimer, pauseTimer, dropTimer, finishTimer,
   restoreQuests() { const have = new Set(S.templates.map(t => t.id)); D.QUESTS.forEach(q => { if (!have.has(q.id)) S.templates.push({ ...q, days: q.days.slice() }); }); save(); }
@@ -947,12 +985,15 @@ function render(all) {
 }
 /* Animated canvases outlive re-renders and are dropped back into their slots */
 const campCanvas = document.createElement('canvas'), bossCanvas = document.createElement('canvas'), actor = new X.BossActor(bossCanvas);
+const shelfActor = new X.BossActor(document.createElement('canvas'));
 campCanvas.setAttribute('role', 'img'); campCanvas.setAttribute('aria-label', 'Animated campfire scene');
 bossCanvas.setAttribute('aria-hidden', 'true');
 function mount(el) {
   const s = $('#scene-slot', el), b = $('#boss-slot', el);
   if (s) { s.prepend(campCanvas); X.Diorama.attach(campCanvas); }
   if (b) b.prepend(bossCanvas);
+  const active = $('#active-boss', el);
+  if (active) { shelfActor.set(E.bossAt().sprite, false); active.prepend(shelfActor.canvas); }
 }
 function syncScene() {
   const h = view(), b = UI.fakeBoss || E.bossAt();
@@ -1053,9 +1094,23 @@ RENDER.camp = () => {
 /* ---------- TRAIN ---------- */
 const trainWeek = () => UI.week || Math.max(1, Math.min(10, E.weekOf()));
 const setLabel = (e, v) => v === 'neg' ? 'NEG' : v === 'max' ? 'MAX' : e === 'plank' ? v + 's' : v;
-function restHtml() {
+function restHtml(home) {
   if (UI.rest) return `<div class="panel rest-on form"><div class="timer"><span id="r-glass">${img('hourglass', 48)}</span><div class="grow"><h3 class="amber">REST</h3><div class="clock" id="r-clock" role="timer">${mmss(restLeft())}</div></div><button class="btn" data-act="r-stop">SKIP</button></div><div class="meter"><i id="r-bar" style="width:0"></i></div></div>`;
-  return `<div class="panel form"><h3>REST TIMER</h3><div class="seg">${[60, 75, 90].map(s => `<button class="btn" data-act="r-start" data-v="${s}">${s} SEC</button>`).join('')}</div></div>`;
+  return `<div class="panel form"><h3>REST TIMER</h3><div class="seg">${(home ? [60, 75, 90] : [120, 150, 180]).map(s => `<button class="btn" data-act="r-start" data-v="${s}">${s} SEC</button>`).join('')}</div></div>`;
+}
+const nextBadge = s => S().nextGym === s.id ? '<span class="up-next">UP NEXT</span>' : '';
+function lastSplit(s) {
+  const last = S().workoutLog.filter(w => s.id === 'H' ? /-[HABC]$/.test(w.k) : w.k.endsWith('-' + s.id)).at(-1);
+  if (!last) return 'Fresh!';
+  const days = E.diffDays(last.d, S().lastDay);
+  return 'Last done: ' + (days <= 0 ? 'today' : plural(days, 'day') + ' ago');
+}
+function liftCue(e, rows, units, legacy) {
+  if (e === 'drop' && rows.length === 1) return '1 all-out round';
+  const volume = units === 'sec' ? `${rows.length} timed holds` : `${rows.length} x ${rows[0]}`;
+  if (legacy) return volume;
+  const rir = { squat: '1–2', raise: '0', curl: '0', extension: '0', drop: '0' };
+  return `${volume} · ${rir[e] || '0–1'} RIR`;
 }
 function splitCard(s, w) {
   const p = D.PLAN[w - 1], history = E.liftHistory();
@@ -1063,19 +1118,28 @@ function splitCard(s, w) {
   const id = s.id === 'H' && legacy.includes(UI.legacy) ? UI.legacy : s.id;
   const x = E.session(w, id), ready = E.sessionReady(w, id);
   const texts = { push: `${p.pushText} / goal 30`, pull: `${p.pullText} / goal 10 strict`, ohp: `15 lb, 3 x ${p.ohp[0]}`, plank: p.plank + ' seconds' };
-  return `<article class="panel form"><div class="row">${img(x.done ? 'trophy' : 'dumbbell', 32)}<div class="grow"><h3 class="${x.done ? 'green' : 'amber'}">${s.name}</h3><p>${s.focus} / ${s.id === 'H' ? '20' : '40-50'} min</p></div></div>
+  const gym = s.id !== 'H';
+  return `<article class="panel form"><div class="row">${img(x.done ? 'trophy' : 'dumbbell', 32)}<div class="grow"><h3 class="${x.done ? 'green' : 'amber'}">${s.name} ${nextBadge(s)}</h3><p>${s.focus} / ${gym ? x.legacy ? '40-50' : '35–40' : '20'} min</p>
+    <p class="muted small">${lastSplit(s)}</p></div></div>
+    ${x.legacy ? '<p class="amber small">v1.1 session / original sets preserved. The next session uses two hard sets.</p>' : gym ? `<details class="warmup well"><summary>2 HARD SETS · 0–1 RIR</summary>
+    <p>Warm-up tip: 1–2 light ramp sets, rest 2–3 min between hard sets. RIR = reps in reserve. Follow each lift's target.</p></details>` : ''}
     <p class="fit cyan">FIT: ${s.note}</p>
     ${s.id === 'H' && legacy.length ? `<div class="seg">${['H', ...legacy].map(k => `<button class="btn ${id === k ? 'on' : ''}" data-act="legacy" data-v="${k}">${k === 'H' ? 'HOME' : 'OLD ' + k}</button>`).join('')}</div>` : ''}
     <button class="btn" data-act="activity" data-v="warmup">+ Warmup/Cooldown Run</button>
     <p class="small muted">Tap a lift to log sets. Ghosts show your last session. Aim for +1 rep or +5 lb with clean form.</p>
-    ${s.order.map(e => {
-      const ex = D.EXERCISES[e], name = x.swaps[e] || ex.name, prev = history.get(name), rows = E.targets(w, e);
+    ${E.exerciseOrder(id, x).map(e => {
+      const ex = D.EXERCISES[e], name = x.swaps[e] || ex.name, prev = history.get(name), rows = E.targets(w, e, x);
       const all = x.sets[e].every(Boolean), open = UI.exercise === e, attrs = `data-s="${id}" data-e="${e}"`;
       const units = /plank/i.test(name) ? 'sec' : 'reps';
-      return `<div class="ex well"><div class="row">
-        <button class="lift-name grow" data-act="expand" ${attrs} aria-expanded="${open}"><span class="head">${open ? '-' : '+'} ${esc(name)}</span><br>${texts[e] || (units === 'sec' ? '3 timed holds' : `3 x ${ex.target}`)} <span class="cyan">${x.sets[e].filter(Boolean).length}/${rows.length}</span></button>
+      const optional = !x.legacy && s.optional === e;
+      const lead = gym && !x.legacy && (e === 'push' || e === 'pull');
+      const hint = e === 'drop' && rows.length === 1 ? 'No rest: Close-grip or diamond → regular → hands-elevated push-ups. Log total reps.' :
+        e === 'extension' ? 'Optional: drop the weight on the last set.' : '';
+      return `<div class="ex well">${optional ? `<span class="optional">OPTIONAL / ${e === 'face' ? 'SHOULDER HEALTH' : 'FINISHER'}</span>` : lead ? '<span class="optional">FRESH LEAD-IN</span>' : ''}<div class="row">
+        <button class="lift-name grow" data-act="expand" ${attrs} aria-expanded="${open}"><span class="head">${open ? '-' : '+'} ${esc(name)}</span><br>${texts[e] || liftCue(e, rows, units, x.legacy)} <span class="cyan">${x.sets[e].filter(Boolean).length}/${rows.length}</span></button>
         ${x.done ? '' : `<button class="btn" data-act="swap" ${attrs}>SWAP</button>`}
         <button class="check" data-act="ex" ${attrs} aria-pressed="${all}" aria-label="${esc(name)} complete"${x.done ? ' disabled' : ''}><i></i></button></div>
+        ${hint ? `<p class="small muted">${hint}</p>` : ''}
         ${open ? `<p class="small muted">Set / lb x ${units}${prev?.max ? ` / best ${prev.max} lb e1RM` : ''}</p>${rows.map((r, i) => {
           const field = (k, ghost) => `<input class="in" id="actual-${id}-${e}-${i}-${k}" data-in="actual" ${attrs} data-i="${i}" data-f="${k}" aria-label="Set ${i + 1} ${k === 'lb' ? k : units}" type="number" inputmode="${k === 'lb' ? 'decimal' : 'numeric'}" min="${k === 'lb' ? 0 : 1}" max="${k === 'lb' ? 5000 : 9999}" step="${k === 'lb' ? 'any' : 1}" value="${x.actual[e][i][k] ?? ''}" placeholder="${prev?.last[i]?.[k] ?? ghost}" ${x.done ? 'disabled' : ''}>`;
           return `<div class="set-row"><span>${i + 1}</span>${field('lb', e === 'ohp' ? 15 : 'lb')} x ${field('reps', ex.target ? units : setLabel(e, r))}<button class="check" data-act="set" ${attrs} data-i="${i}" aria-pressed="${x.sets[e][i]}" aria-label="Set ${i + 1} complete"${x.done ? ' disabled' : ''}><i></i></button></div>`;
@@ -1138,8 +1202,8 @@ RENDER.train = () => {
   return `<div class="section"><h2>${img('shoe', 24)}LOG ACTIVITY<span class="end">${E.today().combo ? 'COMBO!' : 'HYBRID'}</span></h2>${activityButtons()}${activityRows()}</div>
     <h2>${img('dumbbell', 24)}SRC / HYBRID<span class="end">WEEK ${w}</span></h2>
     <div class="weeks">${D.PLAN.map((_, i) => `<button class="btn ${i + 1 === w ? 'on' : ''}" data-act="week" data-v="${i + 1}" aria-pressed="${i + 1 === w}" aria-label="Week ${i + 1}"><span class="${i + 1 === cur ? 'cur' : ''}">W${i + 1}</span><span class="pip">${D.SESSIONS.map(s => `<i class="${(S().sessions[`W${i + 1}-${s.id}`] || {}).done ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div>
-    <div class="two">${D.SESSIONS.map((s, i) => `<button class="btn ${i === UI.card ? 'on' : ''}" data-act="split" data-v="${i}" aria-pressed="${i === UI.card}">${s.name}</button>`).join('')}</div>
-    ${splitCard(D.SESSIONS[UI.card], w)}${restHtml()}
+    <div class="two splits">${D.SESSIONS.map((s, i) => `<button class="btn ${i === UI.card ? 'on' : ''}" data-act="split" data-v="${i}" aria-pressed="${i === UI.card}">${s.name}${nextBadge(s)}</button>`).join('')}</div>
+    ${splitCard(D.SESSIONS[UI.card], w)}${restHtml(D.SESSIONS[UI.card].id === 'H')}
     <div class="section"><h2>${img('crown', 24)}MAX-REP TEST</h2><div class="panel form"><div class="two">${['push', 'pull'].map(k => `<div class="form"><div><h3>${D.EXERCISES[k].name}</h3><p class="small muted">Best: <span class="gold">${E.bestPR(k)}</span></p></div><input class="in" id="pr-${k}" type="number" inputmode="numeric" min="1" max="999" placeholder="Reps" aria-label="${D.EXERCISES[k].name} reps"><button class="btn primary" data-act="pr" data-v="${k}">LOG</button></div>`).join('')}</div>
       ${prs.length ? `<ul class="rows">${prs.map((x, i) => `<li><span>${nice(x.d)}: ${D.EXERCISES[x.k].name.toLowerCase()}</span><b class="${x.pr ? 'gold' : ''}">${x.r}${x.pr ? ' PR' : ''}</b>${!i && x.d === S().lastDay && (!x.award || !x.award.banked) ? '<button class="btn" data-act="pr-undo">UNDO</button>' : ''}</li>`).join('')}</ul>` : '<p class="small muted">Baseline is 12 push-ups and 3 pull-ups. A new best pays +120 XP.</p>'}</div></div>`;
 };
@@ -1234,10 +1298,27 @@ function movementStats() {
     <div class="section"><h2>${img('dumbbell', 24)}STRENGTH PRs</h2><div class="panel"><p class="small muted">Estimated 1RM / session volume (lb)</p>
     <ul class="rows">${records.map(([name, v]) => `<li><span>${esc(name)}</span><b class="cyan">${v.max} / ${v.volume}</b></li>`).join('') || '<li>Log weight and reps to start.</li>'}</ul></div></div>`;
 }
+function bossShelf() {
+  const active = E.bossAt(), trophies = new Map(S().trophies.map(t => [t.id, t]));
+  const trophy = t => `<div class="well slain">${img('boss_' + t.sprite, 72)}<span>${esc(t.name)}</span><b>SLAIN</b><small>${nice(t.day)}</small></div>`;
+  let count = 0;
+  const plaques = D.ENCOUNTERS.map(e => {
+    const current = active.week === e.week, label = e.week === 11 ? 'FINALS' : 'WEEK ' + e.week;
+    const t = trophies.get(e.id) || (current && trophies.get(active.id));
+    if (t) { count++; return trophy(t); }
+    if (current) return `<div class="well active" id="active-boss"><span>${e.name}</span><b>ACTIVE</b></div>`;
+    if (e.start > S().lastDay) return `<div class="well locked">${img('bossSeal', 72)}<span>${label}</span><b>???</b></div>`;
+    return `<div class="well escaped">${img('boss_' + e.sprite, 72)}<span>${e.name}</span><b>ESCAPED</b></div>`;
+  });
+  const extra = S().trophies.filter(t => {
+    if (D.ENCOUNTERS.some(e => e.id === t.id) || t.id === active.id && active.week >= 1 && active.week <= 11) return false;
+    const original = D.ENCOUNTERS.find(e => e.sprite === t.sprite);
+    return !original || original.start <= S().lastDay;
+  }).slice(-8);
+  return `<div class="section"><h2>${img('trophy', 24)}BOSS SHELF<span class="end">${count}/${D.ENCOUNTERS.length}</span></h2><div class="shelf">${plaques.join('')}${extra.map(trophy).join('')}</div></div>`;
+}
 RENDER.stats = () => {
-  const h = H(), saved = Object.values(S().days).filter(d => d.recap).sort((a, b) => a.d < b.d ? 1 : -1), slain = {};
-  S().trophies.forEach(t => { slain[t.id] = t; });
-  const extra = S().trophies.filter(t => !D.ENCOUNTERS.some(e => e.id === t.id)).slice(-8);
+  const h = H(), saved = Object.values(S().days).filter(d => d.recap).sort((a, b) => a.d < b.d ? 1 : -1);
   const aura = S().prs.some(p => p.pr) || S().workoutLog.some(w => w.lifts.some(l => l.pr));
   return `<div class="section"><h2>${img('crown', 24)}CHARACTER SHEET</h2>
     <div class="panel row portrait ${h.cursed ? 'alarm' : ''}"><canvas id="character" width="36" height="36"></canvas>
@@ -1250,7 +1331,7 @@ RENDER.stats = () => {
     <div class="section"><h2>${img('dumbbell', 24)}PUSH-UP MAX</h2><div class="panel">${lineChart('push', '#ff6229')}</div></div>
     <div class="section"><h2>${img('pullbar', 24)}PULL-UP MAX</h2><div class="panel">${lineChart('pull', '#2de2e6')}</div></div>
     <div class="section"><h2>${img('xp', 24)}XP BY SOURCE</h2><div class="panel">${catChart()}</div></div>
-    <div class="section"><h2>${img('trophy', 24)}BOSS SHELF<span class="end">${D.ENCOUNTERS.filter(e => slain[e.id]).length}/${D.ENCOUNTERS.length}</span></h2><div class="shelf">${D.ENCOUNTERS.map(e => `<div class="well ${slain[e.id] ? '' : 'no'}">${img('boss_' + e.sprite, 64)}<br>${slain[e.id] ? e.name : e.week === 11 ? 'FINALS' : 'WEEK ' + e.week}</div>`).join('')}${extra.map(t => `<div class="well">${img('boss_' + t.sprite, 64)}<br>${esc(t.name)}</div>`).join('')}</div></div>
+    ${bossShelf()}
     <div class="section"><h2>${img('scroll', 24)}SAVE CHRONICLE</h2>${saved.slice(0, UI.logs).map(d => `<div class="log well">${img(d.chest ? 'chestOpen' : 'camp', 32)}<div class="grow"><div class="d">${nice(d.d)}${d.cursed ? ' <span class="violet">CURSED</span>' : ''}</div><div class="small muted">${plural(d.recap.quests, 'quest')}, ${d.recap.learn} ${d.recap.learn === 1 ? 'class' : 'classes'}, ${plural(d.workouts, 'workout')}, ${d.dmg} damage</div></div><div class="d cyan">+${d.recap.banked}<br><span class="amber">${img('flame', 16)}${d.recap.streak}</span></div></div>`).join('') || '<p class="muted">Light your first campfire to start the chronicle.</p>'}${saved.length > UI.logs ? '<button class="btn block" data-act="logs">SHOW MORE</button>' : ''}</div>
     <div class="section"><h2>${img('bookIcon', 24)}WHAT CLICKED</h2><input class="in" id="find" data-in="find" type="search" value="${esc(UI.find)}" placeholder="Search notes and topics" aria-label="Search notes"><div class="section" id="notes">${notesHtml()}</div></div>`;
 };
@@ -1420,7 +1501,7 @@ function settingsModal() {
     <div class="section"><h3 class="amber">DISPLAY AND SOUND</h3><div>${sw('crt', 'CRT scanlines', s.crt)}${sw('reduced', 'Reduced motion', s.reduced)}${sw('sound', 'Sound', !s.muted)}${navigator.vibrate ? sw('haptics', 'Vibration', s.haptics) : ''}</div>
       <button class="btn" data-act="test-sound">TEST SOUND</button><p class="cyan" role="status" id="audio-status">Audio session: ${A.session()}</p>
       <p class="muted small">No chime? Check volume and Silent Mode.</p></div>
-    <div class="section"><h3 class="amber">QUARTER WEEK</h3><select class="in" id="set-week" data-in="week" aria-label="Quarter week override"><option value="0">Auto (by date)</option>${D.ENCOUNTERS.map(e => `<option value="${e.week}"${s.week === e.week ? ' selected' : ''}>${e.week === 11 ? 'Finals' : 'Week ' + e.week}: ${e.name}</option>`).join('')}</select></div>
+    <div class="section"><h3 class="amber">QUARTER WEEK</h3><select class="in" id="set-week" data-in="week" aria-label="Quarter week override"><option value="0">Auto (by date)</option>${D.ENCOUNTERS.map(e => `<option value="${e.week}"${s.week === e.week ? ' selected' : ''}>${e.week === 11 ? 'Finals' : 'Week ' + e.week}: ${e.start > S().lastDay && s.week !== e.week ? '???' : e.name}</option>`).join('')}</select></div>
     ${installHtml()}
     <div class="section"><h3 class="amber">SAVE DATA</h3><p class="small muted">Stored only on this device. Export a backup every week or so.</p><div class="btns"><button class="btn" data-act="export">EXPORT</button><button class="btn" data-act="import">IMPORT</button></div><button class="btn block" data-act="restore">RESTORE DEFAULT QUESTS</button><button class="btn danger block" data-act="reset">RESET SAVE</button></div>`;
   } });
@@ -1442,7 +1523,7 @@ function importModal() {
 }
 function bossPreview() {
   let i = 0; const cv = document.createElement('canvas'), a = new X.BossActor(cv); cv.style.cssText = 'width:200px;height:200px';
-  const m = openModal({ title: 'BOSS PREVIEW', icon: 'skull', onClose: () => { UI.preview = null; }, render: () => `<div class="well" id="bp" style="display:grid;place-items:center;padding:12px"></div><p class="head" style="text-align:center">${D.ENCOUNTERS[i].name}<br><span class="small muted">${D.ENCOUNTERS[i].hp} HP</span></p><div class="btns"><button class="btn" data-act="bp" data-n="-1">PREV</button><button class="btn" data-act="bp" data-n="1">NEXT</button></div><div class="btns"><button class="btn danger" data-act="bp" data-v="hit">HIT</button><button class="btn primary" data-act="bp" data-v="kill">DEFEAT</button></div>` });
+  const m = openModal({ title: 'BOSS PREVIEW', icon: 'skull', onClose: () => { UI.preview = null; }, render: () => `<p class="small amber">May spoil future bosses.</p><div class="well" id="bp" style="display:grid;place-items:center;padding:12px"></div><p class="head" style="text-align:center">${D.ENCOUNTERS[i].name}<br><span class="small muted">${D.ENCOUNTERS[i].hp} HP</span></p><div class="btns"><button class="btn" data-act="bp" data-n="-1">PREV</button><button class="btn" data-act="bp" data-n="1">NEXT</button></div><div class="btns"><button class="btn danger" data-act="bp" data-v="hit">HIT</button><button class="btn primary" data-act="bp" data-v="kill">DEFEAT</button></div>` });
   m.after = () => $('#bp', m.el).append(cv); m.after();
   UI.preview = a; a.set(D.ENCOUNTERS[0].sprite, false);
   m.step = n => { i = (i + n + D.ENCOUNTERS.length) % D.ENCOUNTERS.length; a.shards = null; a.set(D.ENCOUNTERS[i].sprite, false); m.refresh(); };
@@ -1709,6 +1790,7 @@ function frame(ms) {
   const t = ms / 1000, dt = Math.min(0.2, (ms - last) / 1000), q = still(); last = ms;
   X.Diorama.tick(t, q);
   if (UI.tab === 'camp') actor.draw(t, q);
+  if (UI.tab === 'stats' && shelfActor.canvas.isConnected) shelfActor.draw(t, q);
   if (UI.preview) UI.preview.draw(t, q);
   const h = view();
   X.drawHero(avatar, h.level, h.cursed, q ? 0 : t);

@@ -1250,7 +1250,55 @@ function beast(name, top, left, details) {
   BOSSES.push(name);
 }
 
-// Iron Crypt Stalker: shackled, low to the ground on six blade-like limbs.
+// The seal is its own image; a locked slot never renders its occupant.
+const seal = blank(BOSS_SIZE);
+stamp(seal, 3, 2, `
+  ....dddeeeeeeeeeeffffffeeeeeeeeedddd
+  ..eedcccbbbbbbbbbbbbbbbbbbbbbbbbbcde
+  .edcaacdcccccccccccccccccccccccdcaacd
+  edcaedccahigahgajighgaihgaihgaiccdeacd
+  dbaedbabagagagagahaghahagagagagabbedab
+  cbccbadcccccccccccccccccccccccccdaaccb
+`);
+for (let y = 8; y < 36; y++) {
+  const block = (y - 8) % 7;
+  const stone = block === 0 ? 'b' : block === 6 ? 'K' : 'a';
+  seal[y].fill(stone, 8, 36);
+  const seam = y < 15 || y >= 22 && y < 29 ? 18 : 28;
+  seal[y][seam] = 'K';
+  seal[y][seam + 1] = 'b';
+}
+for (const x of [3, 35]) {
+  for (let y = 8; y < 36; y += 7) stamp(seal, x, y, `dcbbca dbigca cbhgca dbahca cbigca dbbbca baaaaa`, x > 3);
+}
+for (let y = 2; y < 8; y++) seal[43 - y] = seal[y].map(ch => shift(ch, -1));
+for (let i = 0; i < 9; i++) {
+  const link = i % 2 ? 'cdde .aabc ...dc' : '.edc dcaed cbbdc .bca';
+  stamp(seal, 3 + 4 * i, 7 + 3 * i, link);
+  stamp(seal, 36 - 4 * i, 7 + 3 * i, link, true);
+}
+stamp(seal, 14, 12, `
+  .....eddddc
+  ...dfedccddcb
+  ..dfcbKKKKbdcb
+  ..eebK....Kcdb
+  ..edb......ccb
+  ..ddb......cba
+  .jjiiiiiiiiiihg
+  jljjiiiiiiihhhhg
+  jhggggggggggggig
+  ijhhiiihhihhhgig
+  ijhihiKKKKhhhgig
+  ihhhiKKKKKKihgig
+  ihghihKKKKihhgig
+  ihhhihgKKghghgig
+  hhghigKKKKgghghg
+  hhgggggggggggghg
+  .hiiiiihhhhhhgg
+  ..gggggggggggg`);
+add('bossSeal', seal);
+
+// Crypt Sentinel: shackled, low to the ground on six blade-like limbs.
 beast('slime', 3, `
   d...........
   dc..........
@@ -1437,7 +1485,7 @@ beast('automaton', 3, `
   stamp(g, 8, 29, gear);
 });
 
-beast('executioner', 2, `
+beast('juggernaut', 2, `
   ....ji
   j..iiij
   ijiihgi
@@ -1478,12 +1526,37 @@ beast('executioner', 2, `
   ihhgggga....
   baaaaaaa....
 `, g => {
-  stamp(g, 1, 1, scythe);
-  stamp(g, 25, 14, gear);
-  stamp(g, 12, 14, gear);
-  stamp(g, 5, 24, `.cb dcb cb`);
-  stamp(g, 1, 24, `ijhgi jljhi jihhg hggbg`);
-  stamp(g, 31, 24, `.....ig ....ijh ...iji .cijj ..ijice .jhcdee ih.dfee ...dfeec ....dfee ....cdfe .....cde ......cd .......c`);
+  // Steam pipes, slotted breastplate and an asymmetrical, riveted tower shield.
+  stamp(g, 9, 6, `edddc dcbbc dcaab ihhgg dcaab dcaab ihhgg dcaab dcaab`);
+  stamp(g, 16, 16, `jhhgghgghhig .ihgK**Kghg .hhgK++Kghg .ghgK**Kghg ..hhgKKghg ...jhiihg`);
+  stamp(g, 28, 10, `
+    ......ji
+    ....jjlijh
+    ..jliihghhig
+    .ijhhgcbagghig
+    jlhgbddccbaagi
+    jhgabdiaihcbag
+    ihabcihKghhbag
+    lhaccihKghhcag
+    ihacihgKghibag
+    ihabighghgibag
+    jhbcig***gicag
+    ihabh*+W+*hbag
+    ihacig***gibag
+    jhbcigghggicag
+    ihabgh.h.gibag
+    ihacghghhgibag
+    ihbcagihigbcag
+    jhbcbbihibbcag
+    ihbbbbiihbbcag
+    .igabbihibbag
+    .hhgcbihibbg
+    ..jhgbihigg
+    ...ihgihhg
+    ....hhihg
+    .....ihg
+    ......g`);
+  stamp(g, 3, 16, `.ijhhgbc jijjiighh ihhgghiig .hcbabhg ..dhhib ..hghg`);
 });
 
 beast('wraith', 1, `
@@ -1531,6 +1604,80 @@ beast('wraith', 1, `
   stamp(g, 33, 5, `...o ...p ..p! .! .o ..o ...p ..!?o ....o .....p ....p ...o ...o ..p .! .o! ...o ....! .....p ......p .......o ......p .....p .....o ....o`, true);
   stamp(g, 17, 30, `..N .p ..p?! ...p .o! !`);
 });
+
+// The serpent coils behind one inductor and over the other.
+const coil = `
+  ...ee
+  ..dffd
+  .deppdc
+  ..d!oc
+  ..cONb
+  .piihhg
+  phhggghg
+  .gP!PmK
+  .phhhhh
+  phhggghg
+  .gP!PmK
+  .piihhh
+  phhggghg
+  .gP!PmK
+  .piihhh
+  phhggghg
+  .gP!PmK
+  ..cONb
+  .deccba
+  eddcbbaa`;
+const serpent = blank(BOSS_SIZE);
+stamp(serpent, 3, 10, coil);
+stamp(serpent, 6, 13, `
+  .............nmL
+  .............OnmL
+  .............pOmmM
+  ..............pOnmML
+  ................onmNML
+  ..................onmNNMML
+  ....................!OmNPNMMML
+  .......................!OmMPPNMML
+  ..............pOoo!op....!nMNNPNMML
+  ...........pOOnnmmmmno!....!nLMNPNML
+  .........pOmLMNNNPPNMLmo....OnLLNNMML
+  .......pOnMNPPLMmnnmmLNno...OmMLLNMML
+  .....pOnMNPPLmO!p....oOMm...mOMLLNMML
+  ...pOnMMNPMmOp........o!p..mONMLMNMML
+  .pOnMMNPMmnO..............mOMMLMNMML
+  oOmMMNPMmnO..............mOMMLMNMML
+  OnLMNPMmO!..............mOMMLMNPMML
+  nMLNPMmOp.............mOMMLMNPPLmO
+  mMLNPMmOp...........mOMMLMNPPPLmO
+  mMLNPPMmO!........mOMMLMNPPLmmOp
+  nMLMNPPMmnO!poooOMMLMNPPLmmOp
+  OnMLMNPPNMLmmmmLLMNPPLmmmOo
+  .oOmLLMNPPNNNNNPPPLmmmOop
+  ...pOnmmLLMMMMMLmmmOop
+  ......pOoOnmmnOoop`);
+stamp(serpent, 32, 9, coil, true);
+stamp(serpent, 10, 1, `
+  .....................p
+  ...................p!N
+  .................poNNM
+  ........p.......p!NNML
+  ........pN....poNNMML
+  ........oPNppo!NPMML..o!
+  ......ponNP!PMNMMML.o!PN
+  ....poNMNNP!NMLmmmoPNNM
+  ...oPNMLKKKmmmoNPNNNML
+  .poNNLK??!oKLmMNPMML
+  pNNMLLmmKKmMLmNNL
+  OnmKKKKKKaMNnPNML
+  ..f..e..fKmNnnNNM
+  ..e..d.KKLMNnMPNM
+  .....!KKMNPmmMPNM
+  ..popLNNPmmOonNPM
+  ..nmmmOop...onNPM
+  .............onNM`);
+stamp(serpent, 24, 28, `.................! ..............poo .........ppooon .....pooonnmm ...poNMnmm .oNMNnm pnNnm nmm`);
+add('boss_serpent', serpent);
+BOSSES.push('serpent');
 
 beast('chimera', 2, `
   f.......
@@ -1581,6 +1728,114 @@ beast('chimera', 2, `
   stamp(g, 20, 25, vial);
 });
 
+// Five long, independently swaying necks emerge from a translucent slime bath.
+const hydraMaw = `
+  ......y
+  .....zyx
+  ...y~yxw
+  ..zyxwwv
+  .yxwK!uK
+  xyvvKtKwv
+  xvffKKwxv
+  .t.KKfwxv
+  .t.xxwwxr
+  ...wwxwrs`;
+function hydraGrid(phase) {
+  const g = blank(BOSS_SIZE);
+  for (const [i, x] of [2, 33, 8, 28, 17].entries()) {
+    const y = [15, 14, 7, 5, 2][i], dir = i % 2 ? -1 : 1;
+    const sway = Math.sin(phase + i * 1.8);
+    const base = x + (dir === 1 ? 4 : 0);
+    for (let j = 31; j >= y + 8; j--) {
+      const bend = Math.round(sway * (31 - j) / 11 + 2 * dir * Math.sin((j - y - 8) / 5));
+      stamp(g, base + bend, j, j % 3 ? 'yxwvrs' : 'zyxwtu', dir < 0);
+    }
+    stamp(g, x + Math.round(sway * (23 - y) / 11), y, hydraMaw, dir < 0);
+  }
+  stamp(g, 2, 23, `
+    ...............u......t
+    ..............tst....tut......t
+    .......u....ututts..tssrt...tutu
+    ....utuutssttsrrstuttrrrststtsrtu
+    ...utsssttssrqqrsstssrqrtssrrrsrtt
+    ..utrrstsrqqvwvqqrrsrrqvqqrrstrrstst
+    ..tsrqqrrqvwxxywvqqrrvwxwwqqrrqqrrstt
+    .tsrvvwqqwxyzzyxwwvvwxy~yxwwqvwwqqrsst
+    ..rxwwxwwyzyxwyxwwvwwxxxyzyxxwxxxwwrst
+    ..wxyxwyzywvvuwwxxxxwwvtwvwyzzzyxwwrs
+    .wxyxxwwvvvustssrqqrssttssrvvvwxxyxwr
+    .yxwwv.rqstttsssrrqrrsstttssttr.vwxxy
+    .xwwv..tsrrqqrrrsstssrrqqrrrst...vwxx
+    .wwv...rqqrs..rrqqqqrr..rsqqrr....vwx
+    .wvv..rtqrs.....rrrr.....rsqqrr....wx
+    .vwxyxwwvw..............wvwxwwxwwwwx
+    ...yxxwwv...................wyxxxxw`);
+  for (const x of [5, 33]) stamp(g, x, 28, `.iig .ffb .pOc fpppc ftutc ettsb .rqr`);
+  for (let i = 0; i < 4; i++) {
+    const step = (Math.floor(phase * 1.27) + i * 3) % 8;
+    stamp(g, 10 + i * 7, 27 - step, step < 6 ? '.u ust .t' : 't.t');
+    stamp(g, [3, 7, 36, 40][i], 35 + step, 't');
+  }
+  return g;
+}
+add('boss_hydra', hydraGrid(0));
+BOSSES.push('hydra');
+
+beast('furnace', 5, `
+  eeeeea........
+  dccccc........
+  c8898b........
+  cdaabb........
+  cdaabb........
+  c8898b...eeed
+  cdcbab..dbbdcb
+  eddcbbc.daaaaa
+  cbaaaab.cK*+*K
+  dccbbcbbaKKKKK
+  edddcccbbba789
+  dddeeeedddcba6
+  debcccbbaacdddcccb
+  dcbbddccba6gghiihg
+  ecbaabbbba6giieedf
+  cba78abaacghiedcb
+  cba78ba..aghcdcbaK
+  abb66ba..acccbaKK7
+  cdbbaaa..aabcbaK78
+  bccbbba..aabcbaK89
+  ebbaab..bacccbaK78
+  dddcba..cbbccbaKK7
+  dibibcb..aghcddcba
+  dcbbabc..bghiedccb
+  eedcbbc..6ghiieedd
+  dcbbaba..a6gghiihg
+  cbbbbaa..bacbaaaab
+  baabaKa..cddcbaabb
+  aaKaK....bbaabb...
+  8.7.7....a6786a...
+  .........bbaabb...
+  .........ddccbb...
+  .........cbaabb...
+  .......ddcccbbb...
+  ......ddccbbbbba..
+  ......aaaaaaabaa..
+`, g => {
+  stamp(g, 15, 19, `
+    ....eefffe
+    ..eff099908d
+    .efp98767897c
+    .fp976666789c
+    efp87..98.788b
+    ep987.909.678b
+    e098.90W09778b
+    d898890WW0987a
+    d78990WW00987a
+    .c7890009987a
+    ..c78899887a
+    ...bc6776ab`);
+  stamp(g, 2, 19, `ecb ecb dcba dcba ighg hggg dcba dbba 8766 9876 9876 .876 .876 ..76 ...6`);
+  stamp(g, 37, 21, `.e..e .dc.dc edccdd eccccb dcbbba .cbbaa ..ab ..89 ..78 ...8`);
+});
+
 beast('lich', 1, `
   ....~
   ....yp
@@ -1625,6 +1880,7 @@ beast('lich', 1, `
   for (const [x, y, rune] of [[4, 12, '.y ~.y .~ .x'], [34, 7, '~y~ ..y .y ~y~'], [9, 34, '~.y ~y~ ..y .~'], [29, 34, 'y~ .y~ .~ .y'], [19, 1, '~ y ..~']]) stamp(g, x, y, rune);
   stamp(g, 5, 23, `..~ .yy y~yy y!~x .xw`);
   stamp(g, 34, 22, `...y ..y ..~y .~!y~ .y~yx ..wx`);
+  stamp(g, 27, 26, `j............i iHeef....eefHi hHGFffedffFGHh hGx~GGeGGy~FGh hG~FGFeGF~FGFg hGxxGFeGFxxGFg gGGFFedceFFGGg ghggghgjhggghg .....ghig`);
 });
 
 beast('dragon', 1, `
@@ -1721,6 +1977,103 @@ function centipede(frame) {
 add('boss_centipede', centipede(0));
 add('centipedeCoil', centipede(1));
 BOSSES.push('centipede');
+
+// Bake crisp poses once. The base sprite is also the still pose for trophies and reduced motion.
+const idlePoses = {};
+function animateBoss(kind, speed, pose) {
+  const name = 'boss_' + kind, base = G[name];
+  const frames = Array.from({ length: 8 }, (_, i) => {
+    const g = clone(base), phase = i * Math.PI / 4;
+    const pixels = pose(g, i, phase) || g;
+    if (i === 0) add(name, pixels);
+    return i === 0 ? SPR[name] : compile(pixels);
+  });
+  idlePoses[kind] = { frames, speed };
+}
+animateBoss('slime', 5, (g, i) => {
+  if (i === 2 || i === 6) {
+    const x = i === 2 ? 0 : 34;
+    for (let y = 29; y <= 39; y++) g[y].splice(x, 10, ...g[y + 1].slice(x, x + 10));
+  }
+  if (i === 4) stamp(g, 19, 20, 'opp!po');
+});
+animateBoss('golem', 3, (g, i, phase) => {
+  for (const [x, y] of [[6, 15], [32, 12], [37, 17]]) {
+    const sway = Math.round(Math.sin(phase + x));
+    stamp(g, x, y, 'r sr .t .r .s');
+    stamp(g, x + 1 + sway, y + 4, 'rs r .t .sr .r');
+  }
+  stamp(g, 11 + i % 3, 22 + 2 * i, '.u ts');
+});
+animateBoss('automaton', 6, (g, i, phase) => {
+  for (const [x, y, dir] of [[25, 12, 1], [8, 29, -1]]) {
+    for (let n = 0; n < 3; n++) {
+      const angle = phase * dir + n * Math.PI * 2 / 3;
+      stamp(g, x + 4 + Math.round(3 * Math.cos(angle)), y + 4 + Math.round(3 * Math.sin(angle)), 'lj ih');
+    }
+  }
+  stamp(g, 7 + i, 4, 'W f');
+});
+animateBoss('juggernaut', 4, (g, i, phase) => {
+  const swing = Math.round(4 * Math.sin(phase));
+  for (let j = 0; j < 13; j++) stamp(g, 9 + Math.round(j * swing / 12), 20 + j, j % 3 ? 'ih' : 'ejg');
+  const x = 10 + swing, y = 31 - Math.round(Math.abs(swing) / 2);
+  stamp(g, x - 6, y, `
+    .....jhi
+    ....jlihg
+    ...ijh88hg
+    ...ijh99hg
+    ...eijhigb
+    d.dechihcbb.d
+    eddccbgbbccdc
+    .feddcccccde
+    ..ffeedddfe
+    ....ffffe`);
+  stamp(g, 10 + Math.round(Math.cos(phase)), 4 - i % 4, '.c db .b');
+});
+animateBoss('wraith', 9, (g, i) => {
+  if (i % 3) stamp(g, i < 4 ? 6 : 28, 1 + i, '....p ...o ..?! .o ..!op ....! ...! ..o !p', i > 3);
+  if (i === 3 || i === 6) stamp(g, 19, 4, '..? .p!p o!?!p');
+});
+animateBoss('serpent', 8, (g, i) => {
+  for (const x of [6, 35]) {
+    stamp(g, x, 8 - i % 3, 'o !? !');
+    stamp(g, x - 2, 15 + 3 * (i % 4), 'po!?o!');
+  }
+  stamp(g, 3 + i % 2, 1, i % 2 ? '...p ..! .o! ..!op ....o ...! ..p .o' : 'p!o ...! ..p .?! ...o ....! ...p');
+  if (i % 4 < 2) stamp(g, 5, 15, '....o ..p! ..o .?! o');
+});
+animateBoss('chimera', 4, (g, i) => {
+  const side = i < 4 ? 0 : 1;
+  if (i % 4 === 2) {
+    stamp(g, side ? 35 : 3, side ? 22 : 20, 'ffKKf .212 .3*3 .2f', !!side);
+  }
+  stamp(g, side ? 37 : 5, 32 + i % 4, 'y x');
+  stamp(g, 21 + (i % 2), 30 - i % 3, '~');
+});
+animateBoss('hydra', 5, (g, i, phase) => hydraGrid(phase));
+animateBoss('furnace', 6, (g, i, phase) => {
+  for (const x of [10, 33]) {
+    const y = 4 - (i + x) % 5;
+    stamp(g, x - 2 + Math.round(Math.sin(phase + x)), y, '.c..b bccba .bab');
+    stamp(g, x + i % 3 - 1, y, '9');
+  }
+  stamp(g, 20, 26, i % 4 < 2 ? '0WW0 WWWW 0WW0' : '8998 9009 0990');
+  stamp(g, 19 + i % 4, 25 - i % 5, i % 2 ? '9' : 'W');
+});
+animateBoss('lich', 4, (g, i, phase) => {
+  const x = 7 + Math.round(4 * Math.sin(phase)), y = 20 + Math.round(4 * Math.cos(phase));
+  stamp(g, x, y, '.~ ~!~ .y');
+  stamp(g, 29 + i, 28, i % 2 ? '~ !' : 'y ~ y');
+});
+animateBoss('dragon', 5, (g, i, phase) => {
+  const lift = Math.round(2 * Math.sin(phase));
+  for (const x of [0, 34]) {
+    const wing = g.slice(0, 29).map(row => row.slice(x, x + 10));
+    for (let y = 0; y < 29; y++) g[y].splice(x, 10, ...(wing[y - lift] || Array(10).fill('.')));
+  }
+  stamp(g, 21 + Math.round(Math.sin(phase) * 2), 32 + i, '9W 98 8');
+});
 
 for (const k in PROP) add('p_' + k, padGrid(grid(PROP[k], k), 1));
 const flameSets = {};
@@ -2129,10 +2482,12 @@ class BossActor {
     if (this.dead) { c.drawImage(canvasOf('skull'), 17, 30 + (still ? 0 : Math.round(Math.sin(t * 1.5)))); return; }
     const since = t - this.hurtAt, hurt = !still && since >= 0 && since < 0.42;
     const jx = hurt ? (Math.floor(since * 24) % 2 ? 2 : -2) : 0;
-    const frame = !still && this.kind === 'centipede' && Math.sin(t * 6) > 0 ? 'centipedeCoil' : name;
-    const src = hurt && Math.floor(since * 14) % 2 === 0 ? flashOf(name, since < 0.16 ? '#fff8e0' : '#e83b4a') : canvasOf(frame);
+    const idle = idlePoses[this.kind];
+    const pose = !still && idle ? idle.frames[Math.floor(t * idle.speed) % idle.frames.length] :
+      !still && this.kind === 'centipede' && Math.sin(t * 6) > 0 ? SPR.centipedeCoil : SPR[name];
+    const src = hurt && Math.floor(since * 14) % 2 === 0 ? flashOf(name, since < 0.16 ? '#fff8e0' : '#e83b4a') : frameOf(pose);
     /* breathing: the upper body lifts one pixel more than the base */
-    const lift = ['wraith', 'lich', 'automaton'].includes(this.kind) ? bob : 0;
+    const lift = ['wraith', 'lich', 'automaton', 'serpent'].includes(this.kind) ? bob : 0;
     c.drawImage(src, 0, 30, 44, 14, 3 + jx, 33 - lift, 44, 14);
     c.drawImage(src, 0, 0, 44, 30, 3 + jx, 3 - lift - bob, 44, 30 + bob);
     if (hurt && since < 0.32) {

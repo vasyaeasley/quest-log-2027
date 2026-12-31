@@ -19,17 +19,17 @@ const QUARTER = {
 
 /* One encounter per week. A living boss strikes when its end date rolls over. */
 const ENCOUNTERS = [
-  { id: 'W1', week: 1, start: '2027-01-04', end: '2027-01-10', sprite: 'slime', name: 'IRON CRYPT STALKER', hp: 400, taunt: 'It hunts the hours you lose.' },
-  { id: 'W2', week: 2, start: '2027-01-11', end: '2027-01-17', sprite: 'golem', name: 'MOSS-ARMORED COLOSSUS', hp: 450, taunt: 'Slow, patient, made of backlog.' },
+  { id: 'W1', week: 1, start: '2027-01-04', end: '2027-01-10', sprite: 'slime', name: 'CRYPT SENTINEL', hp: 400, taunt: 'It hunts the hours you lose.' },
+  { id: 'W2', week: 2, start: '2027-01-11', end: '2027-01-17', sprite: 'golem', name: 'MOSS COLOSSUS', hp: 450, taunt: 'Slow, patient, made of backlog.' },
   { id: 'W3', week: 3, start: '2027-01-18', end: '2027-01-24', sprite: 'automaton', name: 'CLOCKWORK REAPER', hp: 500, taunt: 'Every tick obeys a Lagrangian.' },
-  { id: 'W4', week: 4, start: '2027-01-25', end: '2027-01-31', sprite: 'executioner', name: 'BRASS EXECUTIONER', hp: 550, taunt: 'Its generalized coordinates are you.' },
-  { id: 'W5', week: 5, start: '2027-02-01', end: '2027-02-07', sprite: 'wraith', name: 'STORM SOVEREIGN', hp: 750, taunt: 'Midterm wave. Curl up or fight.' },
-  { id: 'W6', week: 6, start: '2027-02-08', end: '2027-02-14', sprite: 'wraith', name: 'STORM SOVEREIGN II', hp: 800, taunt: 'The second midterm front rolls in.' },
-  { id: 'W7', week: 7, start: '2027-02-15', end: '2027-02-21', sprite: 'chimera', name: 'VENOM CHIMERA', hp: 600, taunt: 'Three heads, one unbalanced equation.' },
-  { id: 'W8', week: 8, start: '2027-02-22', end: '2027-02-28', sprite: 'chimera', name: 'ALCHEMY CHIMERA', hp: 650, taunt: 'It lowers the barrier to quitting.' },
-  { id: 'W9', week: 9, start: '2027-03-01', end: '2027-03-07', sprite: 'chimera', name: 'ALCHEMY CHIMERA PRIME', hp: 700, taunt: 'Finish the lab report first.' },
-  { id: 'W10', week: 10, start: '2027-03-08', end: '2027-03-12', sprite: 'lich', name: 'ABYSSAL SYLLABUS LICH', hp: 800, taunt: 'Every topic you skipped, risen.' },
-  { id: 'FINALS', week: 11, start: '2027-03-13', end: '2027-03-19', sprite: 'dragon', name: 'OBSIDIAN SHADOW MONARCH DRAGON', hp: 900, taunt: 'Finals Gauntlet. This is the one.' }
+  { id: 'W4', week: 4, start: '2027-01-25', end: '2027-01-31', sprite: 'juggernaut', name: 'PENDULUM JUGGERNAUT', hp: 550, taunt: 'Every minute swings back harder.' },
+  { id: 'W5', week: 5, start: '2027-02-01', end: '2027-02-07', sprite: 'wraith', name: 'STORM WRAITH', hp: 750, taunt: 'Midterm wave. Curl up or fight.' },
+  { id: 'W6', week: 6, start: '2027-02-08', end: '2027-02-14', sprite: 'serpent', name: 'VOLTAIC ARC-SERPENT', hp: 800, taunt: 'A closed loop of unfinished work.' },
+  { id: 'W7', week: 7, start: '2027-02-15', end: '2027-02-21', sprite: 'chimera', name: 'ALCHEMICAL CHIMERA', hp: 600, taunt: 'Three heads, one unbalanced equation.' },
+  { id: 'W8', week: 8, start: '2027-02-22', end: '2027-02-28', sprite: 'hydra', name: 'CATALYST HYDRA', hp: 650, taunt: 'It lowers the barrier to quitting.' },
+  { id: 'W9', week: 9, start: '2027-03-01', end: '2027-03-07', sprite: 'furnace', name: 'CRUCIBLE FURNACE-TITAN', hp: 700, taunt: 'Finish the lab report first.' },
+  { id: 'W10', week: 10, start: '2027-03-08', end: '2027-03-12', sprite: 'lich', name: 'SYLLABUS LICH', hp: 800, taunt: 'Every topic you skipped, risen.' },
+  { id: 'FINALS', week: 11, start: '2027-03-13', end: '2027-03-19', sprite: 'dragon', name: 'OBSIDIAN EXAM DRAGON', hp: 900, taunt: 'Finals Gauntlet. This is the one.' }
 ];
 const TRAINING_BOSS = { sprite: 'slime', name: 'CRYPT SENTINEL', hp: 250, taunt: 'Harmless. Hit it all you want.' };
 const ROAMING = [
@@ -108,28 +108,32 @@ const PLAN = [
   mk(['max', 10, 10], ['max', 3, 3], rep(3, 15), 90, { pushText: 'MAX TEST + 2 x 10', pullText: 'MAX TEST + 2 x 3' })
 ];
 const SESSIONS = [
-  { id: 'P', name: 'UPPER PUSH', focus: 'Chest / shoulders / triceps', note: 'Mon/Fri noon; skip Wed lab 6-9 PM.', order: ['incline', 'push', 'press', 'raise', 'rope'] },
-  { id: 'R', name: 'UPPER PULL', focus: 'Back / biceps / rear delts', note: 'Rest a day before climbing.', order: ['pull', 'row', 'lat', 'face', 'curl'] },
-  { id: 'L', name: 'LEGS & CORE', focus: 'Lower body / posterior chain', note: 'Fits weekends or Fri after class.', order: ['squat', 'rdl', 'legs', 'calf', 'core'] },
+  { id: 'P', name: 'UPPER PUSH', focus: 'Chest / delts / triceps', note: 'Mon/Fri noon; skip Wed lab 6-9 PM.', order: ['push', 'incline', 'dip', 'raise', 'drop'] },
+  { id: 'R', name: 'UPPER PULL', focus: 'Back / rear delts / biceps', note: 'Rest a day before climbing.', order: ['pull', 'row', 'lat', 'curl', 'face'], optional: 'face' },
+  { id: 'L', name: 'LEGS & CORE', focus: 'Lower / posterior / abs', note: 'Fits weekends or Fri after class.', order: ['squat', 'rdl', 'extension', 'core', 'calf'], optional: 'calf' },
   { id: 'H', name: 'HOME / EXPRESS', focus: 'No gym / 15 lb DBs', note: 'Exam day or before Wed lab.', order: ['push', 'pull', 'ohp', 'plank'] }
 ];
 const lift = (name, target, ...swaps) => ({ name, target, swaps });
 const EXERCISES = {
   incline: lift('Incline DB Press', '6-10', 'Barbell Incline Bench', 'Hammer Strength Incline Press', 'Flat DB Bench'),
   push: lift('PUSH-UPS', '', 'Weighted Push-Ups', 'Assisted Dips', 'Full Dips'),
-  press: lift('Machine / DB Overhead Press', '8-10', 'Seated Barbell OHP', 'Cable Shoulder Press'),
+  dip: lift('Weighted / Machine Dip', '8-10', 'Cybex Chest Press', 'Flat DB Press', 'Pec Deck'),
   raise: lift('Cable Lateral Raise', '12-15', 'DB Lateral Raise', 'Machine Lateral Raise'),
-  rope: lift('Tricep Rope Pushdown', '10-12', 'Overhead Cable Extension', 'Close-Grip Bench'),
+  drop: lift('Mechanical Drop Set', '10-12', 'Tricep Rope Pushdown', 'Overhead Cable Extension', 'Close-Grip Bench'),
   pull: lift('PULL-UPS', '', 'Assisted Pull-Up Machine', 'Weighted Chin-Ups'),
-  row: lift('Chest-Supported / Hammer Strength Row', '8-10', 'Seated Cable Row', 'Barbell Bent-Over Row'),
+  row: lift('Chest-Supported / Hammer Strength Row', '6-10', 'Seated Cable Row', 'Barbell Bent-Over Row'),
   lat: lift('Lat Pulldown', '8-12', 'Single-Arm Cable Pulldown', 'Straight-Arm Pulldown'),
   face: lift('Cable Face Pulls', '12-15', 'Rear Delt Pec Deck', 'Band Pull-Aparts'),
   curl: lift('Incline DB Curls', '10-12', 'Cable Curl', 'EZ-Bar Curl'),
   squat: lift('Barbell Rack Squat', '6-8', 'Hack Squat', 'Cybex Leg Press', 'Bulgarian Split Squat'),
   rdl: lift('Romanian Deadlift', '8-10', 'Seated Leg Curl', 'Lying Leg Curl', 'DB RDL'),
-  legs: lift('Seated Leg Curl / Walking Lunges', '10-12', 'Leg Extension Machine', 'Step-Ups'),
+  extension: lift('Leg Extension / Walking Lunge', '10-12', 'Leg Press', 'Step-Ups'),
   calf: lift('Standing / Seated Calf Raise', '12-15', 'Leg Press Calf Press', 'DB Calf Raise'),
-  core: lift('Hanging Knee / Leg Raise', 'controlled reps', 'Weighted Plank', 'Cable Crunch', 'Progressive Plank'),
+  core: lift('Hanging Knee / Leg Raise', '10-15', 'Cable Crunch', 'Progressive Plank', 'Weighted Plank'),
+  // Keep partially logged v1.1 workouts finishable with their original movements.
+  press: lift('Machine / DB Overhead Press', '8-10', 'Seated Barbell OHP', 'Cable Shoulder Press'),
+  rope: lift('Tricep Rope Pushdown', '10-12', 'Overhead Cable Extension', 'Close-Grip Bench'),
+  legs: lift('Seated Leg Curl / Walking Lunges', '10-12', 'Leg Extension Machine', 'Step-Ups'),
   ohp: lift('DB Overhead Press', '', 'Machine Shoulder Press', 'Seated Barbell OHP'),
   plank: lift('Plank', '', 'Weighted Plank', 'Side Plank')
 };
