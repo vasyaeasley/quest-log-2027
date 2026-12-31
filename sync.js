@@ -10,7 +10,7 @@ const newer = (a, b) => !b || a && stamp(a.u) > stamp(b.u) ? a : b;
 const keys = (a, b) => new Set([...Object.keys(a || {}), ...Object.keys(b || {})]);
 const maxFields = (out, a, b, list) => { for (const k of list) out[k] = Math.max(a[k] || 0, b[k] || 0); };
 const orFields = (out, a, b, list) => { for (const k of list) out[k] = !!(a[k] || b[k]); };
-const lists = ['workoutLog', 'prs', 'trophies', 'templates', 'queue'];
+const lists = ['workoutLog', 'machineLog', 'prs', 'trophies', 'templates', 'queue'];
 const id = item => item.id;
 const questId = q => q.core ? `daily:${q.core}` : q.id;
 
@@ -184,7 +184,7 @@ function merge(local, remote, base) {
     return [...map.values()];
   }
   for (const k of lists) if (a[k] || b[k]) out[k] = union(k, a[k], b[k]);
-  for (const k of ['workoutLog', 'prs']) out[k].sort((x, y) => x.d.localeCompare(y.d) || (x.u || 0) - (y.u || 0));
+  for (const k of ['workoutLog', 'machineLog', 'prs']) out[k].sort((x, y) => x.d.localeCompare(y.d) || (x.u || 0) - (y.u || 0));
   const lastGym = out.workoutLog.filter(w => /-[PRL]$/.test(w.k)).at(-1);
   if (lastGym) {
     out.lastGym = lastGym.k.slice(-1);

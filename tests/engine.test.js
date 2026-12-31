@@ -82,6 +82,33 @@ test('strength crit, combo in either order, ghost sets, volume and estimated max
   assert.equal(E.liftHistory().get('Incline DB Press').volume, 280);
 });
 
+test('strength curves share a percent scale but not a baseline or history across swaps', () => {
+  const lift = (name, lb, reps = 8) => ({ name, sets: [{ lb, reps }] });
+  const db = 'Incline DB Press', machine = 'Hammer Strength Incline Press';
+  fresh({ workoutLog: [
+    { d: start, k: 'W1-P', lifts: [lift(db, 15), lift('Pec Deck', 90)] },
+    { d: '2027-01-07', k: 'W1-P', lifts: [lift(db, 18), lift('Pec Deck', 108)] },
+    { d: '2027-01-08', k: 'W1-P', lifts: [lift(machine, 140)] }
+  ] });
+  assert.deepEqual(E.strengthSeries('P').map(l => l.points.map(p => p.gain)), [[0, 20], [0, 20], [0]]);
+  assert.equal(E.liftHistory().get(db).last[0].lb, 18);
+  assert.equal(E.liftHistory().get(machine).last[0].lb, 140);
+});
+
+test('estimated max picks the strongest Epley set and rewards another rep at the same weight', () => {
+  fresh({ workoutLog: [{ d: start, k: 'W1-H', lifts: [{ name: 'DB Overhead Press', sets: [{ lb: 30, reps: 12 }, { lb: 35, reps: 3 }] }] }] });
+  assert.equal(E.strengthSeries('H')[0].points[0].lb, 35);
+  assert.equal(E.strengthSeries('H', true)[0].points[0].value, 42);
+  assert.ok(!E.logMachine('Pec Deck', 30, 1.5));
+  E.logMachine('Pec Deck', 30, 8);
+  E.logMachine('Pec Deck', 25, 10);
+  E.settle('2027-01-06');
+  E.logMachine('Pec Deck', 30, 9);
+  E.load('2027-01-06');
+  assert.deepEqual(E.strengthSeries('H', true)[1].points.map(p => p.value), [38, 39]);
+  assert.equal(E.today().workouts, 0);
+});
+
 test('activity undo rolls back linked Bingo, combo and killing blow, but not banked work', () => {
   fresh();
   const b = E.bossAt(), tile = E.S.bingo.tiles[0];

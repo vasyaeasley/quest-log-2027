@@ -23,6 +23,22 @@ function use(storage = device()) {
 const copy = () => JSON.parse(E.exportJSON()).state;
 const run = () => E.logActivity({ kind: 'run', type: 'FULL RUN', miles: 3.1 });
 
+test('standalone machine sets merge once by ID, without creating a workout or advancing the queue', () => {
+  use();
+  const base = copy();
+  E.logMachine('Pec Deck', 40, 8);
+  const a = Q.readFile(Q.payload(copy()));
+  use(device(base));
+  E.logMachine('Leg Press', 90, 10);
+  const b = copy();
+  const merged = Q.merge(Q.merge(a, b, base), b, base);
+  use(device(merged));
+  assert.deepEqual(E.S.machineLog.map(m => m.lb).sort(), [40, 90]);
+  assert.equal(E.S.nextGym, base.nextGym);
+  assert.equal(E.S.workoutLog.length, 0);
+  assert.equal(E.S.hero.loose, base.hero.loose);
+});
+
 test('two devices converge after offline Learn vs. workout + run, preserving credentials outside game data', async () => {
   let gist;
   const calls = [];

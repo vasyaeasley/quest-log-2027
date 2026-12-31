@@ -2,7 +2,7 @@
 
 A pixel-RPG quest log for UCR Winter 2027: rotating daily quests, a coursework queue, a 10-week hybrid strength plan, a Bingo card and weekly bosses. It is an offline-ready web app in plain HTML, CSS and JavaScript, with no build step and no libraries.
 
-**v1.3.2** adds Weekend Rhythm to the Day Compass. Phones keep the single column, safe areas and bottom navigation; screens at least 960px wide use two columns and top navigation. The save key (`quest2027_rpg_v2`) and schema (2) are unchanged. Finish an in-progress v1.1 workout with its original sets; repeating it starts the new plan. Older A/B/C circuits are still accessible under Home / Express for their original week.
+**v1.4.0** adds explicit weight logging, strength timelines and a lift scoreboard. Phones keep the single column, safe areas and bottom navigation; screens at least 960px wide use two columns and top navigation. The save key (`quest2027_rpg_v2`) and schema (2) are unchanged. Finish an in-progress v1.1 workout with its original sets; repeating it starts the new plan. Older A/B/C circuits are still accessible under Home / Express for their original week.
 
 ## Run it locally
 
@@ -76,7 +76,11 @@ The Day Compass shows the queued muscle groups on Monday, Wednesday, Friday and 
 
 Gym sessions use two hard working sets per lift, with exercise-specific reps in reserve (RIR). Tap the set badge for warm-up and rest guidance. Push-ups and pull-ups keep their 10-week progressions. The push finisher is one continuous drop set, or swap to two sets of pushdowns. Face pulls and calf raises are optional.
 
-Tap an exercise for individual sets, or check the whole block. Enter actual pounds and reps for estimated one-rep max (Epley) and session volume records. Gray numbers are last session's values, not logged sets. Use seconds for planks. Swapping a lift resets only that exercise's current sets.
+Tap **Log WT** beside **Swap** for individual sets, or check the whole block. Enter pounds using the displayed convention (for example, per hand for dumbbells) and reps, or seconds for planks. Gray numbers are the last session's values for that exact lift, not logged sets. Swapping resets only that exercise's current sets. Finish the session to add it to Stats.
+
+**Log Other Machine** saves a standalone set to **Stats → Other** alongside Home / Express. Reuse the exact machine name. Each set syncs separately; the chart uses the best set per machine per day. These entries don't award XP or advance the split queue.
+
+**Strength Timelines** compares each lift against its own first session. **Top WT** takes the heaviest set, breaking ties by reps. **Est. Max** selects the highest Epley estimate (`lb × (1 + reps / 30)`); timed holds use load only. Tap a square for set details, a lift or scoreboard row to isolate it in pounds, or **All** to return to percentage gains. A bodyweight start has no percentage denominator; use **LBS** to see later added load.
 
 A split earns 55 XP, 50 damage and 12 gold. **Stretch & Mobility** is optional. Check every stretch and finish that session, in either order on the same game day, for 10 bonus XP, 5 damage and 2 gold once that day. Normal curse and boss limits apply. **Start Hold** uses the rest timer; restart it for the other side. Uncheck a stretch to undo the bonus before banking it.
 
@@ -87,6 +91,8 @@ Pair a workout with any run, climb or sport in either order for one daily hybrid
 New schedules use PHYS 130B Tue/Thu/Fri, PHYS 135B Mon/Wed/Thu/Fri, Chemistry Tue/Wed/Thu and Russian Mon–Thu. Change class days or edit the four rotating quest pools in Settings. One reroll is free per game day. Repeating custom quests stay separate from the rotation.
 
 Defaults for new saves are in `app.js`; the strength plan, dates, rewards and penalties are in `data.js`. Run game, Compass and mock Gist checks with `node --test tests/*.test.js` (optional, no install or token).
+
+With Chrome and Playwright already available, `node tests/strength.browser.js` checks the TRAIN and STATS controls and layout at 402, 960 and 1280px. The app itself needs neither tool.
 
 | File | What it holds |
 | --- | --- |
