@@ -5,6 +5,7 @@ global.window = global;
 let stored;
 global.localStorage = { getItem: () => stored, setItem: (_, value) => { stored = value; } };
 require('../data.js');
+require('../sync.js');
 require('../app.js');
 const E = QuestEngine;
 const start = '2027-01-05';

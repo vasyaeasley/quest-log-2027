@@ -88,9 +88,31 @@ const QUESTS = [
 const CLASSES = [
   { id: 'phys130b', code: 'PHYS 130B', name: 'Mechanics', icon: 'phys130b', color: '#7fb5ff', hint: 'e.g. Coupled oscillators' },
   { id: 'phys135b', code: 'PHYS 135B', name: 'E&M', icon: 'phys135b', color: '#ff7a6b', hint: 'e.g. Faraday induction' },
-  { id: 'chem', code: 'CHEM 001B/01LB', name: 'Chemistry + Lab', icon: 'chem', color: '#b366ff', hint: 'e.g. Rate laws, lab prep' },
-  { id: 'russian', code: 'RUSSIAN', name: 'Language', icon: 'russian', color: '#e3cf9f', hint: 'e.g. Verbs of motion, 20 new words' }
+  { id: 'chem', code: 'CHEM 002B/02LB', name: 'Chemistry + Lab', icon: 'chem', color: '#b366ff', hint: 'e.g. Rate laws, lab prep' },
+  { id: 'russian', code: 'RUSN 002', name: 'Language', icon: 'russian', color: '#e3cf9f', hint: 'e.g. Verbs of motion, 20 new words' }
 ];
+
+// Local minutes from midnight. The route ends at the 4 AM game-day boundary.
+const meeting = (cid, days, start, end, kind = 'Lecture', zoom = false) =>
+  days.map(day => ({ cid, day, start, end, kind, zoom }));
+const MEETINGS = [
+  ...meeting('russian', [1, 2, 4], 600, 650),
+  ...meeting('russian', [3], 600, 650, 'Lecture', true),
+  ...meeting('phys135b', [1, 3, 5], 960, 1010),
+  ...meeting('phys135b', [4], 720, 770, 'Discussion'),
+  ...meeting('phys130b', [2, 4], 840, 920),
+  ...meeting('phys130b', [5], 660, 710, 'Discussion'),
+  ...meeting('chem', [2, 4], 930, 1010),
+  ...meeting('chem', [3], 1020, 1070, 'Discussion'),
+  ...meeting('chem', [3], 1080, 1250, 'Lab')
+];
+const WINDOWS = {
+  1: ['Study straight after Russian → SRC Gym before 4 PM.', 'Light evening. Save by the fire.'],
+  2: ['Study after Russian — swap with gym anytime.', 'Free time. Home treadmill or a night lift with friends. Running Club meets at 4 PM during Chem.'],
+  3: ['ESCAPE ROOM: Leave right after Zoom → library study → SRC Gym before 4 PM.', 'Stacked night — light the campfire after lab. No extra studying.'],
+  4: ['Snack / light review.', 'Lunch / reset.', 'Minimal studying or a light stretch or walk. Fried-brain day, zero guilt.'],
+  5: ['Workout after Mechanics discussion; optional light homework.', 'Light evening. Leave overflow for the weekend.']
+};
 
 /* neg = slow negative, max = max test. Plank and hold values are seconds. */
 const mk = (push, pull, ohp, plank, extra = {}) => ({ push, pull, ohp, plank, ...extra });
@@ -185,5 +207,5 @@ const SHOP = [
 ];
 const TILE_ICONS = ['star', 'shoe', 'tent', 'scroll', 'pullbar', 'dumbbell', 'chalk', 'russian', 'phys130b', 'phys135b', 'chem', 'bookIcon', 'gear', 'coin', 'heart', 'potion', 'crown', 'lantern'];
 
-window.QDATA = { QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, CLASSES, PLAN, SESSIONS, EXERCISES, BASELINE, ACTIVITIES, BINGO, SHOP, TILE_ICONS };
+window.QDATA = { QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, CLASSES, MEETINGS, WINDOWS, PLAN, SESSIONS, EXERCISES, BASELINE, ACTIVITIES, BINGO, SHOP, TILE_ICONS };
 })();
