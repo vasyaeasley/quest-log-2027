@@ -2,7 +2,7 @@
 
 A pixel-RPG quest log for UCR Winter 2027: rotating daily quests, a coursework queue, a 10-week hybrid strength plan, a Bingo card and weekly bosses. It is an offline-ready web app in plain HTML, CSS and JavaScript, with no build step and no libraries.
 
-**v1.4.0** adds explicit weight logging, strength timelines and a lift scoreboard. Phones keep the single column, safe areas and bottom navigation; screens at least 960px wide use two columns and top navigation. The save key (`quest2027_rpg_v2`) and schema (2) are unchanged. Finish an in-progress v1.1 workout with its original sets; repeating it starts the new plan. Older A/B/C circuits are still accessible under Home / Express for their original week.
+**v1.5.0 — Living Sanctuary & Tower Floors** adds seven evolving camps, collectible scenery and a hero rank gallery. Phones keep the single column, safe areas and bottom navigation; screens at least 960px wide use two columns and top navigation. The save key (`quest2027_rpg_v2`) and schema (2) are unchanged. Finish an in-progress v1.1 workout with its original sets; repeating it starts the new plan. Older A/B/C circuits are still accessible under Home / Express for their original week.
 
 ## Run it locally
 
@@ -68,6 +68,14 @@ The weekend target favors unfinished weekly Bingo picks, then rotates other unfi
 - You can keep earning after saving. "Stoke the fire" banks the extra XP.
 - Head to Bed in the recap plays nightfall. Settings controls the bedtime reminder (45 minutes before 23:30 by default), ambient sound, reduced motion and animation previews. Test Sound checks the current audio session.
 
+## Living Sanctuary
+
+Camp ascends at levels **1, 3, 5, 8, 11, 14 and 18**. Tap **FLR** by the date to revisit an unlocked floor. Your level determines the starting floor on older saves. New unlocks take you up automatically; losing a level never takes a floor away.
+
+**Stats → Shrine Shop → Sanctuary** has 21 permanent collectibles. Buying equips the item. Equip or remove it later for free. Choose one flame, shelter, ground decoration, overhead decoration and pet. Both wildlife effects can run together. A third side prop replaces the oldest of the two on display. Gist sync keeps your collection and highest floor, and merges your teleport and each equipment slot separately.
+
+**Stats → View Ranks** compares the five hero silhouettes. Use **Show Preview** to reveal future ranks. **Settings → Training Sandbox → Preview Floor & Sanctuary** lets you mix items on any floor without spending gold or changing your camp.
+
 ## Training
 
 **Up Next** rotates Upper Push → Upper Pull → Legs & Core. Pick any split on any day. Going out of order or doing Home / Express pays in full and leaves the recommendation in place.
@@ -92,7 +100,7 @@ New schedules use PHYS 130B Tue/Thu/Fri, PHYS 135B Mon/Wed/Thu/Fri, Chemistry Tu
 
 Defaults for new saves are in `app.js`; the strength plan, dates, rewards and penalties are in `data.js`. Run game, Compass and mock Gist checks with `node --test tests/*.test.js` (optional, no install or token).
 
-With Chrome and Playwright already available, `node tests/strength.browser.js` checks the TRAIN and STATS controls and layout at 402, 960 and 1280px. The app itself needs neither tool.
+With Chrome and Playwright already available, `node tests/strength.browser.js` checks TRAIN and STATS at 402, 960 and 1280px. `node tests/sanctuary.browser.js` checks the camp, ranks, shop and sandbox at those widths plus 1440px. The app itself needs neither tool.
 
 | File | What it holds |
 | --- | --- |

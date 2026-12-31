@@ -944,6 +944,7 @@ const FLAME_TINT = {
   cyan: { 7: 'n', 8: 'O', 9: 'o', 0: 'p' },
   emerald: { 7: 'r', 8: 's', 9: 't', 0: 'u' },
   ruby: { 6: '1', 7: '1', 8: '2', 9: '3', 0: '4', W: '5' },
+  violet: { 6: 'v', 7: 'w', 8: 'x', 9: 'y', 0: 'z', W: '?' },
   cursed: { 7: 'v', 8: 'w', 9: 'N', 0: 'y', W: 'z' }
 };
 for (const t in FLAME_TINT) if (t !== 'amber') add('flame_' + t, remap(G.flame, FLAME_TINT[t]));
@@ -1197,22 +1198,40 @@ function heroGrid(rank, frame) {
     stamp(cloth, 24, 22, `332 232 2232 1232 12332 .1222 .11222 ...122 ....12`);
     stamp(g, 0, 0, (rank === 2 ? cloth : remap(cloth, cloakColors)).map(r => r.join('')).join(' '));
   }
-  if (rank === 4) stamp(g, 3, 14 + lift, shadowCape, frame >= 2);
+  if (rank === 3) {
+    stamp(g, 1, 16 + lift, `....ih ...icb ..ichb .idcba icbaah .hbai ..hi`);
+    stamp(g, 26, 19 - lift, `ih ibh .ich .idbh ..icbh ...ibh ....ih .....i`);
+  }
+  if (rank === 4) {
+    stamp(g, 3, 14 + lift, shadowCape, frame >= 2);
+    for (const side of [0, 1]) {
+      const phase = (frame + 2 * side) % 4;
+      stamp(g, side ? 27 : 0, 14 - phase, `..y .x..o .~x.! .owxv ..yxwwx .oxvvwwx x!wvxvwvw .owvvwvwx ..xvvwvw .!xwvw .owvw .xww xw .v`, !!side);
+    }
+  }
   stamp(g, rank < 2 ? 11 : 10, 27, boots[rank]);
   stamp(g, [10, 9, 7, 7, 7][rank], [17, 17, 15, 14, 14][rank] + lift, bodies[rank]);
   stamp(g, rank < 3 ? 11 : 10, (rank === 4 ? 1 : 5) + lift, heads[rank]);
   if (rank === 0) {
-    stamp(g, 11, 22 + lift, `..fH .HfHH UUVVT .yxyw .xxyw .wwv`);
+    stamp(g, 11, 22 + lift, `..EG .DCCB EDDDC DChjC CBBBC .BBB`);
     stamp(g, 24, 11 + lift, `.....E ....ED ....DC ...EDC ...DC ..EDC ..DC .EDC .DC EDC DC hDihg .BC .RS .RQ .CB ..i`);
   } else if (rank === 1) {
+    stamp(g, 13, 21 + lift, `DC...ED .DC.ED ..iji .ECB .C..D`);
+    stamp(g, 7, 17 + lift, `...ef ..fedc .eedcb dccbah .hibg`);
     stamp(g, 24, 15 + lift, `......p .....p! ....p!O ...p!O ..p!On ..pon .pon iOn..i .jllj ..hi .QR BC i`);
   } else if (rank === 2) {
+    stamp(g, 12, 21 + lift, `efdc...cde .efdc.cde ..ejfjde ...dfdc ....ec`);
     stamp(g, 1, 15 + lift, sword);
     stamp(g, 25, 15 + lift, sword, true);
   } else if (rank === 3) {
+    stamp(g, 9, 2 + lift, `j..............j ij............ji .ij..........ji .cid........dib ..ib........bi`);
+    stamp(g, 2 + frame, 8 - lift, `..l .j ..i`);
+    stamp(g, 31 - frame, 24 + frame, `..j .l.l ..i`);
     stamp(g, 25, 9 + lift, `.....i ....ip ....po ...ipO ...p!n ...pom ..ipo ..p!m ..pom .ipo .p!m .pom ipo ijii..j .iljjh ..hb .dc .bb .i`);
     stamp(g, 3 + (frame >> 1), 11 + frame, `..o .p .! o ..o .p .!o ...!`);
   } else {
+    stamp(g, 4, 14 + lift, `y....x ~x..yx .oxxyw .wxwvb ..wvb`);
+    stamp(g, 26, 14 + lift, `y....x ~x..yx .oxxyw .wxwvb ..wvb`, true);
     stamp(g, 1, [4, 3, 2, 3][frame], spirit);
     stamp(g, 30, [2, 3, 4, 3][frame], spirit, true);
     stamp(g, frame < 2 ? 17 : 16, 0, frame < 2 ? `y .x` : `x yx`);
@@ -2087,7 +2106,99 @@ for (const t in FLAME_TINT) {
   flameSets[t] = [0, 2, 5, 6, 1, 4, 3, 7].map(i => flameSets[t][i]);
 }
 const banners = {};
-for (const [t, m] of Object.entries({ amber: {}, cyan: { 2: 'n', 3: 'O', 4: 'o' }, emerald: { 2: 'r', 3: 's', 4: 't' }, ruby: { 2: '1', 3: '2', 4: '3' } })) banners[t] = compile(padGrid(remap(grid(PROP.banner, 'banner'), m), 1));
+for (const [t, m] of Object.entries({ amber: {}, cyan: { 2: 'n', 3: 'O', 4: 'o' }, emerald: { 2: 'r', 3: 's', 4: 't' }, ruby: { 2: '1', 3: '2', 4: '3' }, violet: { 2: 'w', 3: 'x', 4: 'y' } })) banners[t] = compile(padGrid(remap(grid(PROP.banner, 'banner'), m), 1));
+
+// One native pixel master per item, shared by the camp and its inventory portrait.
+const sanctuaryArt = {
+  tent: `.......E
+    ......IGG
+    .....IHGEF
+    ....IHIGEEF
+    ...IHIGFDEEF
+    ..IHIGFAFDEEF
+    .IHIGFA9AFDEEF
+    IHIGFA909AFDEEF
+    GGIFA90W09AFDDF
+    GFGA990W099AFDF
+    EEDCCCCCCCCCCCD`,
+  canopy: `..EDDDDDDDDDD
+    .EGFGFGFGFGFGD
+    ECEDCEDCEDCEDCD
+    DCBCBCBCBCBCBCD
+    CB.D.......D.CB
+    DB..D.....D..DB
+    CB...0...0...CB
+    DB..o.WII..3.DB
+    CB..OnIHHI32.CB
+    DB.EEDDDDDDD.DB
+    CB.CDBBCDBBC.CB
+    EDDDDDDDDDDDDDE`,
+  timber: `.......j
+    ......EED
+    .....EDCDE
+    ....EDBDBDE
+    ...EDBDEDBDE
+    ..EDBCDDCDBDE
+    .EDBCEEEEDCBDE
+    EDBDCCCBCCCDDBE
+    DBECD99A99DCEBD
+    CBECD00A00DCEBC
+    DBDCCBBABBCDDBD
+    EDDDDDEEEEDDDDE
+    CCCCCBBBBBCCCCC`,
+  rug: `..EEEDDDDDDDDG
+    .EGFCCCCDCCDFGH
+    .FIFBBCCCCBBFGF
+    ..DB........BD
+    .ijijijijijijij
+    .3l232l3l232l23
+    9j23j23232j232j9
+    .3l232l3l232l23
+    .ijijijijijijij`,
+  stone: `....e ...ed ..strcb .ussrccc ddddccccc ..b999b ..b0W0b ..c999b .edcccca ...dc ...cb ..edcb .dcrrsb`,
+  paper: `E.......E .CG...GC ...hih ...igi ..38883 ..79097 ..80W08 ..79097 ..38883 ...ihi ....9 ....7`,
+  chimes: `....j ...ili ..jiiih .dcefedc ..i.j.i ..e.f.e ..P.p.P ..N.!.N ..o...o ....j ...pop ....!`,
+  butterflies: `V4...~y .V3.zy....o...p .4UKU4....Opo!O .V.K.V.....OnO ...........o.o ...j...0 ...ijKji ....9.9`,
+  fireflies: `....i ....0 ...0W0......j ....0......j0j ....i.......j .i......9 i0i....9W9 .i......9`,
+  cat: `..8...8
+    ..99799
+    .0978799
+    .9K999K9.9799
+    .90I6I90987979
+    ..9III09898779
+    ...08889999879
+    ..II007779998
+    ....9987988`,
+  owl: `i.......i jh.....ih .ijjjjji jiljhjlji hKpKhKpKh gKoKjKoKg .hgijiih .jGhihGi .hiEDEih .ghGhGhg ..igiig .DDDDDDD`,
+  fox: `..f....f ..fI..If ..feffef ....fffff ..fKfffKf..f ..ffIKIf..fef ...f9I9fffefd ...IfGfffeed ...ffGffeed ..IIfIIf9i`,
+  wisp: `.....p ....! ...op..o .o.o!oo .p!!p!n .!???pO o?K??K!O .p!??!O ..OpoO ...nO`,
+  tea: `...ji ..cdec .dbabac..e dbaaaabcd c.abcbab .cbaaaab.ef .ddcccb..cb eeeeddddddcc .ccbbbbbbba`,
+  bonsai: `....usts ...ustrsr ..tsrsqq ...qC..ust ..stDCssrr .usrrDqqq .rrq.CD ....DC ...DC .NNPPPPNN ..MNNMNM ..LLMMLL`,
+  rack: `.d.e..d.e .caeffdac .b.c..b.c .c......c .de....de .baeeeedb .bc....bc .d.....efef .c.....ddec eee...edccb`,
+  scope: `........lj ...i..jlii ...hijlji ..jilji .lijih ..hih ...cic ....g ...c.c ...b.b ..d...d ..b...b .c.....c`
+};
+function sanctuaryFrame(id, frame) {
+  const rows = sanctuaryArt[id].trim().split(/\s+/);
+  const g = Array.from({ length: rows.length }, () => Array(Math.max(...rows.map(r => r.length))).fill('.'));
+  stamp(g, 0, 0, sanctuaryArt[id]);
+  if (id === 'cat' && frame) {
+    g[4][2] = g[4][6] = 'C'; g[0][2] = '.';
+    stamp(g, 9, 1, `..09 ..97 ...98`);
+  }
+  if (id === 'owl' && frame) {
+    for (let j = 0; j < 6; j++) g[j].push(g[j].shift());
+  }
+  if (id === 'fox' && frame) stamp(g, 4, 6, 'I99ff fIfff');
+  return compile(padGrid(g, 1));
+}
+const sanctuaryFrames = {};
+for (const id of Object.keys(sanctuaryArt)) {
+  const art = sanctuaryFrame(id, 0);
+  sanctuaryFrames[id] = [art, sanctuaryFrame(id, 1)];
+  const icon = blank(20);
+  stamp(icon, Math.floor((22 - art.w) / 2), Math.floor((22 - art.h) / 2), sanctuaryArt[id]);
+  SPR['san_' + id] = compile(icon);
+}
 
 /* ---------- canvas helpers ---------- */
 const canvasCache = {}, urlCache = {};
@@ -2180,29 +2291,56 @@ const px = (x, y, c, k, buf = alb, kb = cls) => {
   buf[i * 3] = c[0]; buf[i * 3 + 1] = c[1]; buf[i * 3 + 2] = c[2]; kb[i] = k;
 };
 
-(function buildBackdrop() {
-  const bands = ['#0b0d18', '#10122a', '#171a3a', '#23224a', '#35285a', '#4a2f5f'].map(hex);
+// Zenith, horizon, tile face, bevel and shadow. Floor zero is the curse override.
+const worlds = [
+  ['#330c22','#ff6643','#b04b35','#f18951','#552331'],
+  ['#0b0d24','#594078','#414c68','#7684a1','#1a2032'],
+  ['#162652','#69c5a0','#567358','#afbe77','#223f3b'],
+  ['#091c32','#528489','#364c48','#6e895d','#14272a'],
+  ['#36234f','#ff94af','#92738a','#efcaba','#493456'],
+  ['#0a2350','#38d0da','#327290','#a5ede6','#133b60'],
+  ['#120e3e','#8872da','#443d6a','#a88ecb','#1f1939'],
+  ['#20104e','#ffca87','#282442','#e7dfe6','#100f27']
+].map(colors => colors.map(hex));
+let backdropKey;
+function buildBackdrop(floor, hour) {
+  const key = `${floor}:${hour}`;
+  if (backdropKey === key) return;
+  backdropKey = key;
+  const [skyTop, skyEdge, stone, lit, dark] = worlds[floor];
+  const dawn = Math.max(0, 1 - Math.abs(hour - 6) / 2), dusk = Math.max(0, 1 - Math.abs(hour - 18) / 2);
+  const day = Math.min(1, Math.max(0, (hour - 5) / 3), Math.max(0, (20 - hour) / 3));
+  const top = floor ? mix(skyTop, [62, 154, 220], day * (floor === 1 ? .32 : .64)) : skyTop;
+  const edge = floor ? mix(mix(skyEdge, [200, 241, 251], day * .48), [255, 139, 90], dawn * .56 + dusk * .78) : skyEdge;
+  const bands = Array.from({ length: 12 }, (_, i) => mix(top, edge, i / 11));
   for (let y = 0; y < HORIZON; y++) for (let x = 0; x < W; x++) {
     const f = Math.pow(y / HORIZON, 1.25) * (bands.length - 1), i = Math.floor(f);
     px(x, y, bands[Math.min(bands.length - 1, i + (f - i > bayer(x, y) ? 1 : 0))], C_SKY, bgAlb, bgCls);
   }
-  const face = ['#39435c', '#414c68', '#343d55'].map(hex), lit = hex('#5c6a8c'), dark = hex('#1a2032'), crackC = hex('#252c40');
+  const face = [stone, mix(stone, lit, .17), mix(stone, dark, .23)], crackC = mix(stone, dark, .55);
   const moss = ['#1f6b3a', '#2a8443', '#35a84c', '#7fd066'].map(hex);
   for (let y = HORIZON; y < H; y++) for (let x = 0; x < W; x++) {
-    const d = y - HORIZON, rowH = 5, row = Math.floor(d / rowH), by = d % rowH;
-    const bw = 13 + row * 2, off = row * 7 + 3, bx = (x + off) % bw, id = Math.floor((x + off) / bw);
+    const d = y - HORIZON, rowH = [4,5,5,4,7,6,8,7][floor], row = Math.floor(d / rowH), by = d % rowH;
+    const bw = [9,13,10,8,14,16,19,12][floor] + row * 2, off = row * 7 + 3, bx = (x + off) % bw, id = Math.floor((x + off) / bw);
     let c = face[Math.floor(hash(id, row) * 3)];
     if (by === rowH - 1 || bx === bw - 1) c = dark;
     else if (by === 0 || bx === 0) c = lit;
     else if (hash(x, y) > 0.9) c = crackC;
     if (hash(id + 5, row + 2) > 0.7 && bx - 4 === Math.floor(by * 1.4)) c = dark;
+    if (!floor) c = face[Math.floor(hash(x >> 2, y) * 3)];
+    if (floor === 3) c = hash(x, y) > .8 ? dark : face[Math.floor(hash(x >> 2, y >> 1) * 3)];
+    if (floor === 4 && Math.abs(bx - 6) + Math.abs(by - 3) === 2) c = lit;
+    if (floor === 5 && (by === 1 || bx === 2)) c = mix(lit, stone, .45);
+    if (floor === 6) c = (x + 2 * y) % 23 < 2 ? dark : face[Math.floor(hash((x + y) >> 2, y >> 1) * 3)];
+    if (floor === 7 && (bx === 1 || by === 1 || by === 5)) c = bx % 3 ? rgbOf.j : rgbOf.p;
     px(x, y, c, C_NEAR, bgAlb, bgCls);
+    if (floor !== 2 && floor !== 3) continue;
     const m = hash(Math.floor(x / 3), 77), depth = m > 0.35 ? 1 + Math.floor(hash(x, 5) * 3 * m) : 0;
     if (d < depth) px(x, y, moss[d === 0 ? 2 + (hash(x, 8) > 0.6 ? 1 : 0) : d === 1 ? 1 : 0], C_NEAR, bgAlb, bgCls);
     if (d > 4 && by === 0 && hash(id * 3, row * 5) > 0.5 && hash(x, y) > 0.35) px(x, y, moss[1], C_NEAR, bgAlb, bgCls);
   }
-  for (let x = 0; x < W; x++) if (hash(x, 31) > 0.72) px(x, HORIZON - 1, moss[hash(x, 32) > 0.5 ? 2 : 1], C_NEAR, bgAlb, bgCls);
-})();
+  if (floor === 2 || floor === 3) for (let x = 0; x < W; x++) if (hash(x, 31) > 0.72) px(x, HORIZON - 1, moss[hash(x, 32) > 0.5 ? 2 : 1], C_NEAR, bgAlb, bgCls);
+}
 
 const STARS = Array.from({ length: 46 }, (_, i) => ({
   x: Math.floor(hash(i, 1) * W), y: Math.floor(Math.pow(hash(i, 2), 1.4) * 27), s: hash(i, 3), p: hash(i, 4) * 6.28,
@@ -2227,6 +2365,7 @@ const TINTS = {
   cyan: { light: [70, 214, 226], ember: ['#a0fbf5', '#2de2e6', '#1fb0bd'] },
   emerald: { light: [96, 224, 116], ember: ['#b6f58a', '#4ce062', '#35a84c'] },
   ruby: { light: [240, 74, 84], ember: ['#ffd0c0', '#ff7a6b', '#e83b4a'] },
+  violet: { light: [182, 102, 255], ember: ['#f7eaff', '#c18aff', '#9645ed'] },
   cursed: { light: [138, 92, 236], ember: ['#e0bfff', '#b366ff', '#5a2a8f'] }
 };
 for (const t in TINTS) TINTS[t].ember = TINTS[t].ember.map(hex);
@@ -2242,11 +2381,11 @@ function blit(s, x, y, k = C_NEAR, opts = {}) {
   }
 }
 
-const scene = { cursed: false, wounded: false, hollowed: false, fireflies: false, living: false, level: 1, tint: 'amber', boss: null, bossDead: false };
+const scene = { floor: 1, items: [], cursed: false, wounded: false, hollowed: false, fireflies: false, living: false, level: 1, tint: 'amber', boss: null, bossDead: false };
 let cheerUntil = 0, embers = [], smoke = [], ash = [], lastT = 0;
 let frameCanvas = null, frameCtx = null, frameImg = null;
 
-function stepParticles(t, dt, tint, still) {
+function stepParticles(t, dt, tint, still, scene) {
   if (still) return;
   const cheer = t < cheerUntil;
   if (!scene.hollowed && Math.random() < dt * (cheer ? 40 : scene.cursed ? 3 : 7)) embers.push({ x: 45 + Math.random() * 7, y: 36, vx: (Math.random() - 0.5) * (cheer ? 16 : 5), vy: -9 - Math.random() * (cheer ? 22 : 9), l: 0, m: 1.4 + Math.random() * 1.6, c: Math.floor(Math.random() * 3) });
@@ -2260,18 +2399,208 @@ function stepParticles(t, dt, tint, still) {
   ash = ash.filter(p => { p.y += p.v * (p.r ? 2.4 : 0.7) * dt; p.x -= (p.r ? 7 : 2.5) * dt; return p.y < H - 4; });
 }
 
-function render(t, still) {
-  const dt = Math.min(0.2, Math.max(0, t - lastT)); lastT = t;
+function landscape(floor, t, day) {
+  const dot = (x, y, c, k = C_FAR) => px(Math.round(x), Math.round(y), rgbOf[c], k);
+  const line = (x, y, w, c) => { for (let i = 0; i < w; i++) dot(x + i, y, c); };
+  const pine = (x, h, base, near) => {
+    for (let r = 0; r < h; r++) {
+      const w = Math.floor((r % 5) * .58 + r * .16);
+      const sway = near ? Math.sin(t * 1.1 + x) * (1 - r / h) : 0;
+      line(x - w + sway, base - h + r, 2 * w + 1, near ? 'q' : 'm');
+      if (near && w > 1) line(x - w + sway, base - h + r, 2, r % 5 === 4 ? 's' : 'r');
+    }
+  };
+  if (floor === 6) for (let x = 0; x < W; x++) for (let i = 0; i < 2; i++) {
+    const y = 7 + 6 * i + 4 * Math.sin(x * .081 + t * .35 + i) + Math.sin(x * .2);
+    for (let j = 0; j < 5; j++) if (j < 2 || bayer(x, j) < .38) {
+      px(x, Math.round(y) - j, mix(worlds[6][0], i ? rgbOf.y : rgbOf.o, (.54 - .1 * j) * (.8 + .2 * Math.sin(t + x / 6))), C_SKY);
+    }
+  }
+  for (let x = 0; x < W; x++) {
+    if (!floor) {
+      const h = 27 + (x % 37 < 14 ? -6 : 0) + Math.floor(hash(x >> 2, 3) * 3);
+      for (let y = h; y < 42; y++) dot(x, y, y < 33 + 3 * Math.sin(x / 9) ? '2' : '6');
+    } else if (floor === 1) {
+      const h = FAR[(x + 80) % 160];
+      for (let y = h; y < 42; y++) dot(x, y, y > MID[x] ? 'a' : y === h ? 'd' : 'L');
+    } else if (floor === 2 || floor === 3) {
+      const h = Math.round(29 + 4 * Math.sin(x / 11) + 2 * Math.sin(x / 21));
+      for (let y = h; y < 42; y++) dot(x, y, y > 35 + 3 * Math.sin(x / 8) ? 'q' : y === h ? 's' : 'n');
+    } else if (floor === 4 || floor === 5) {
+      const lake = floor === 5, edge = lake ? 29 : 38;
+      if (!lake) {
+        const h = 26 + Math.round(Math.abs(48 - x) * .27);
+        for (let y = h; y < edge; y++) dot(x, y, y - h < 2 ? '5' : 'w');
+      }
+      for (let y = edge; y < 42; y++) {
+        const wave = Math.sin(x / 4 + t * .9 + y * 4);
+        const gleam = (x + Math.floor(t * 3) + y * 9) % 19 < 4 && y % 2;
+        dot(x, y, gleam ? (lake ? 'p' : 'V') : lake && Math.abs(x - 39 + wave * 4) < 3 ? 'O' : wave > .3 ? 'n' : 'm');
+      }
+    } else {
+      const h = Math.floor(29 + 3 * Math.sin((x + t) / 6) + 1.6 * Math.cos((x + t) / 2.4));
+      for (let y = h; y < 42; y++) {
+        const layer = y === h || y === h + 6 ? 0 : y < h + 5 ? 1 : 2;
+        dot(x, y, (floor === 6 ? 'Pdc' : 'Wfe')[layer]);
+      }
+    }
+  }
+  if (floor === 1) {
+    for (const x of [4, 88]) {
+      for (let j = 0; j < 6; j++) line(x, 35 + j, 4, j % 3 ? 'b' : 'd');
+      line(x - 1, 34, 6, 'c');
+    }
+    for (let i = 0; i < 5; i++) {
+      const phase = t * .65 + i * 2;
+      dot((t * 3 + i * 19) % W, 34 + Math.sin(phase) * 3, Math.cos(phase) > .5 ? 'I' : 'd');
+    }
+  } else if (floor === 2) {
+    for (const x of [3, 8, 13, 34, 57, 77, 86, 90, 93]) {
+      const y = 39 - (x % 3);
+      for (let j = y; j < 43; j++) dot(x, j, 's');
+      dot(x - 1, y + 1, 'u'); dot(x + 1, y, x % 2 ? 'V' : '0'); dot(x, y, 'I');
+    }
+  } else if (floor === 3) {
+    for (const p of PINES) if (p.x < 56 || p.x > 84) pine(p.x, p.h, 37, false);
+    for (let i = 0; i < 18; i++) {
+      const x = (i * 17 + t * 2) % 112 - 16, y = 32 + i % 7;
+      for (let j = 0; j < 15; j++) if (bayer(x + j, y) < .36) dot(x + j, y, 'd');
+    }
+    for (const x of [2, 10, 18, 88, 95]) pine(x, 18 + x % 13, 42, true);
+    line(3, 43, 12, 'C'); line(3, 42, 12, 's'); line(4, 44, 10, 'B');
+    for (const x of [2, 7, 93]) { line(x - 1, 44, 3, '3'); dot(x, 43, '5'); dot(x, 45, 'I'); }
+    if (t % 6 < 4.8) { dot(8, 20, '0', C_EMIT); dot(11, 20, '0', C_EMIT); }
+  } else if (floor === 4) {
+    for (const side of [0, 1]) for (let i = 0; i < 28; i++) {
+      const x = side ? 95 - i : i, y = Math.round(17 - i * .52 + Math.sin(i * .4));
+      line(x, y, 2, 'B'); dot(x, y + 1, 'A');
+      if (i % 4 === 1) for (let j = -3; j < 4; j++) for (let k = -2; k <= 2; k++) {
+        if (j * j + k * k < 9 + hash(i + j, k) * 4) dot(x + j, y + k, 'V5UH'[Math.floor(hash(x + j, y + k) * 4)]);
+      }
+    }
+  } else if (floor === 5) {
+    for (const x of [3, 21, 39]) {
+      for (let i = 0; i < 18; i++) {
+        const h = Math.round(19 + (i - 9) ** 2 / 10);
+        for (let j = 17; j <= h; j++) dot(x + i, j, j === 17 ? 'p' : j === h ? 'd' : 'M');
+        if (i % 6 === 0) { dot(x + i, 16, 'e'); dot(x + i, 15, '0'); }
+        if (i < 4) line(x + i, 33 + Math.sin(t + i), 2, 'N');
+      }
+    }
+    for (const x of [4, 13, 55, 84, 91]) {
+      const y = 39 + Math.round(Math.sin(t + x));
+      line(x - 2, y, 5, 'r'); line(x - 1, y - 1, 3, 'u');
+      dot(x, y - 2, 'W'); dot(x + 1, y - 2, 'V');
+    }
+  } else if (floor === 6) {
+    for (const x of [8, 22, 35, 88]) {
+      const y = Math.round(16 + x % 10 + Math.sin(t * .55 + x));
+      for (let j = 0; j < 11; j++) {
+        const w = Math.floor((10 - j) * .43);
+        line(x - w, y + j, w * 2 + 1, j === 0 ? 'z' : 'b'); dot(x + w, y + j, 'x');
+      }
+      line(x, y - 6, 1, 'p'); for (let j = 1; j <= 5; j++) line(x - 1, y - j, 3, 'c');
+    }
+    for (const x of [3, 9, 87, 93]) for (let j = 0; j < x % 5 + 3; j++) { dot(x, 42 - j, 'y'); dot(x + 1, 43 - j, 'w'); }
+  } else {
+    for (const x of [32, 39, 46]) {
+      const h = x === 39 ? 4 : 13;
+      for (let j = h; j < 30; j++) {
+        const w = Math.min(3, Math.floor((j - h) / 4));
+        line(x - w, j, 1 + 2 * w, j % 7 ? 'e' : 'j'); dot(x, j, j === h ? 'W' : '0', C_EMIT);
+      }
+    }
+    for (const x of [4, 89]) {
+      for (let j = 12; j < 42; j++) {
+        line(x - 2, j, 6, 'k'); dot(x - 2, j, 'f'); dot(x + 3, j, 'd');
+        dot(x + Math.abs(j % 4 - 2), j, j % 3 ? 'o' : 'j', C_EMIT);
+      }
+      for (const y of [11, 13, 39, 41]) line(x - 3, y, 8, y % 3 ? 'j' : 'f');
+    }
+  }
+  if (!floor) return;
+  if (floor === 4 || floor === 6 || floor === 7) for (let i = 0; i < 14; i++) {
+    const y = (i * 17 + t * (2 + i % 3)) % 44, x = i * 7 + Math.sin(t + i) * 4;
+    dot(x, y, floor === 6 ? 'p' : floor === 7 ? '0' : 'V', C_EMIT);
+    if (floor !== 6) dot(x + 1, y + 1, '5');
+  }
+  if (floor === 5 || floor === 7 || floor === 2 && !day) for (let i = 0; i < 8; i++) {
+    const a = t * .5 + i * .79;
+    dot(46 + Math.cos(a) * 39, 22 + Math.sin(a * 2) * 12, i % 2 ? '!' : '0', C_EMIT);
+  }
+}
+
+function sanctuary(items, t, lights, day, floor) {
+  const place = (id, x, y, frame = 0) => blit(sanctuaryFrames[id][frame], x, y);
+  for (const id of ['tent', 'canopy', 'timber']) if (items.includes(id)) {
+    place(id, 1, 37 - sanctuaryFrames[id][0].h);
+    lights.push([9, 32, 16, rgbOf['9'], .82]);
+  }
+  if (items.includes('rug')) place('rug', 1, 45);
+  if (items.includes('stone')) { place('stone', 3, 40); lights.push([8, 46, 13, rgbOf['0'], .9]); }
+  for (const id of ['paper', 'chimes']) if (items.includes(id)) {
+    for (const side of [0, 1]) {
+      const x = side ? 84 : -1;
+      for (let j = 0; j < 15; j++) px(side ? 95 - j : j, Math.sin(j * .22) * 2, rgbOf.D, C_NEAR);
+      place(id, x + Math.sin(t * 1.6 + side), -1);
+      if (id === 'paper') lights.push([x + 5, 7, 11, rgbOf['9'], .85]);
+    }
+  }
+  if (items.includes('butterflies') || floor === 2 && day) for (let i = 0; i < 3; i++) {
+    const a = t * 1.2 + i * 2, x = Math.round([9, 43, 89][i] + Math.sin(a) * 4), y = Math.round(20 + Math.cos(a * 1.4) * 5);
+    px(x, y, rgbOf.K, C_NEAR);
+    for (const sign of [-1, 1]) {
+      px(x + sign, y, rgbOf['Vo9'[i]], C_EMIT);
+      if (Math.sin(t * 9 + i) > 0) px(x + sign * 2, y - 1, rgbOf['5p0'[i]], C_EMIT);
+    }
+  }
+  if (items.includes('fireflies')) for (let i = 0; i < 10; i++) {
+    const x = (i % 2 ? 89 : 7) + 5 * Math.sin(i * 3 + t), y = 42 - (i * 7 + t * 2) % 28;
+    px(x, y, mix(rgbOf.h, rgbOf.W, .55 + .45 * Math.sin(t * 3 + i)), C_EMIT);
+    lights.push([x, y, 4, rgbOf['9'], .45]);
+  }
+  for (const id of ['cat', 'owl', 'fox']) if (items.includes(id)) {
+    const pose = id === 'cat' ? t % 4 > 3.45 : Math.sin(t * 1.8) > .4;
+    const y = 46 - sanctuaryFrames[id][0].h;
+    place(id, 58, y - (id === 'fox' && pose ? 1 : 0), +pose);
+    if (id === 'cat' && Math.sin(t * 3) > .3) {
+      px(72, 39, rgbOf['9'], C_NEAR); px(72, 38, rgbOf['8'], C_NEAR);
+    }
+  }
+  if (items.includes('wisp')) {
+    const x = 59 + Math.cos(t) * 2, y = 34 + Math.sin(t) * 2;
+    place('wisp', x, y); lights.push([x + 5, y + 6, 13, rgbOf.o, .9]);
+  }
+  items.filter(id => ['tea', 'bonsai', 'rack', 'scope'].includes(id)).forEach((id, i) => {
+    const x = 74 + i * 11;
+    const sprite = sanctuaryFrames[id][0];
+    for (let j = 0; j < sprite.h; j++) for (let k = 0; k < 11; k++) {
+      const pos = j * sprite.w + Math.floor(k * sprite.w / 11);
+      if (sprite.rgba[pos * 4 + 3]) px(x + k, 51 - sprite.h + j, sprite.rgba.subarray(pos * 4, pos * 4 + 3), C_NEAR);
+    }
+    if (id === 'tea') for (let j = 0; j < 3; j++) px(x + 5 + Math.sin(t * 3 + j), 40 - (t * 2 + j * 2) % 6, rgbOf.e, C_FAR);
+  });
+}
+
+function render(t, still, scene, preview = false) {
+  if (!frameCanvas) {
+    frameCanvas = document.createElement('canvas'); frameCanvas.width = W; frameCanvas.height = H;
+    frameCtx = frameCanvas.getContext('2d'); frameImg = frameCtx.createImageData(W, H);
+  }
+  const dt = Math.min(0.2, Math.max(0, t - lastT));
   const gloomy = scene.cursed || scene.hollowed;
   const tintName = gloomy ? 'cursed' : (TINTS[scene.tint] ? scene.tint : 'amber');
-  const tint = TINTS[tintName], cheer = t < cheerUntil;
+  const tint = TINTS[tintName], cheer = !preview && t < cheerUntil;
+  if (!preview) { lastT = t; stepParticles(t, dt, tint, still, scene); }
   if (still) t = 0;
-  stepParticles(t, dt, tint, still);
+  const now = new Date(), hour = scene.hour ?? now.getHours() + now.getMinutes() / 60;
+  const floor = gloomy ? 0 : scene.floor, day = hour >= 6 && hour < 18;
+  buildBackdrop(floor, hour);
   alb.set(bgAlb); cls.set(bgCls);
 
   STARS.forEach(s => {
     const tw = 0.5 + 0.5 * Math.sin(t * (0.8 + s.s * 2.4) + s.p);
-    if (gloomy && s.s < 0.55) return;
+    if (gloomy || day && floor < 6 && s.s < .94) return;
     if (tw < 0.18) return;
     px(s.x, s.y, mix([32, 34, 74], s.c, 0.35 + tw * 0.65), C_EMIT);
     if (s.s > 0.9 && tw > 0.8) [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(([a, b]) => px(s.x + a, s.y + b, mix([32, 34, 74], s.c, 0.35), C_EMIT));
@@ -2279,52 +2608,28 @@ function render(t, still) {
   const shoot = t % 19;
   if (!still && !gloomy && shoot < 0.7) for (let i = 0; i < 6; i++) px(20 + shoot * 60 - i * 1.5, 4 + shoot * 14 - i * 0.4, mix([221, 230, 245], [30, 30, 70], i / 6), C_EMIT);
 
-  const moonC = gloomy ? [[224, 191, 255], [179, 102, 255], [90, 42, 143]] : [[255, 248, 224], [227, 207, 159], [138, 111, 78]];
+  const moonC = [[255, 248, 224], [227, 207, 159]];
   for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) {
     const d = x * x + y * y, cut = (x + 2.6) * (x + 2.6) + (y + 1.6) * (y + 1.6);
-    const X = 83 + x, Y = 9 + y;
-    if (d <= 21 && cut > 15) px(X, Y, d > 17 || x < 1 && cut < 19 ? moonC[1] : moonC[0], C_EMIT);
+    const X = 51 + x, Y = 7 + y;
+    if (d <= 21 && (gloomy || day || cut > 15)) px(X, Y, gloomy ? rgbOf['8'] : d > 17 || x < 1 && cut < 19 ? moonC[1] : moonC[0], C_EMIT);
     else if (d <= 21 && bayer(X, Y) < 0.3) px(X, Y, [35, 36, 72], C_EMIT);
   }
 
-  const sway = still ? 0 : t * 0.35;
-  const far = gloomy ? [34, 26, 62] : [38, 44, 84], farLit = gloomy ? [64, 44, 104] : [78, 90, 142], snow = [150, 164, 206];
-  for (let x = 0; x < W; x++) {
-    const i = Math.floor(x + sway * 0.4 + 400) % 160, h = FAR[i], rise = FAR[(i + 157) % 160] > h;
-    for (let y = h; y < HORIZON; y++) {
-      let c = y === h ? farLit : far;
-      if (y < 22 && bayer(x, y) < (rise ? 1.1 : 0.5) - (y - h) * 0.12) c = rise ? snow : [104, 116, 164];
-      else if (rise && y - h < 6 && bayer(x, y) < 0.42 - (y - h) * 0.06) c = farLit;
-      else if (y > 34 && bayer(x, y) < (y - 34) / 13) c = gloomy ? [52, 34, 78] : [62, 52, 98];
-      px(x, y, c, C_FAR);
-    }
-  }
-  if (scene.boss && !scene.bossDead && SPR['boss_' + scene.boss]) {
-    const b = SPR['boss_' + scene.boss], by = 6 + Math.round(Math.sin(t * 0.9));
-    const tone = gloomy ? [58, 32, 84] : [42, 38, 78];
-    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) {
-      const q = Math.floor(y * b.h / 32) * b.w + Math.floor(x * b.w / 32);
+  landscape(floor, t, day);
+  const silhouette = scene.cursed ? 'centipede' : scene.bossDead ? null : scene.boss;
+  if (silhouette && SPR['boss_' + silhouette]) {
+    const b = SPR['boss_' + silhouette], by = 5 + Math.round(Math.sin(t * 0.9));
+    const tone = gloomy ? [54, 12, 30] : [19, 15, 42];
+    for (let y = 0; y < 25; y++) for (let x = 0; x < 25; x++) {
+      const q = Math.floor(y * b.h / 25) * b.w + Math.floor(x * b.w / 25);
       if (!b.rgba[q * 4 + 3]) continue;
       const color = b.emit[q] ? mix(tone, b.rgba.subarray(q * 4, q * 4 + 3), 0.6 + 0.3 * Math.sin(t * 2)) : tone;
       px(58 + x, by + y, color, b.emit[q] ? C_EMIT : C_FAR);
     }
   }
-  const mid = gloomy ? [24, 18, 44] : [25, 29, 58], midLit = gloomy ? [42, 28, 68] : [41, 48, 86];
-  for (let x = 0; x < W; x++) {
-    const h = MID[Math.floor(x + sway * 0.9 + 400) % 160];
-    for (let y = h; y < HORIZON; y++) px(x, y, y === h ? midLit : mid, C_FAR);
-  }
-  const pine = [14, 22, 34], pineLit = [28, 48, 54];
-  PINES.forEach(p => {
-    const X = ((p.x - Math.floor(sway * 1.5)) % 160 + 160) % 160 - 8;
-    if (X > W + 6) return;
-    for (let r = 0; r < p.h; r++) {
-      const hw = r === 0 ? 0 : 1 + Math.floor((r % 4) * 0.7 + r * 0.2);
-      for (let i = -hw; i <= hw; i++) px(X + i, HORIZON - p.h + r, i === -hw && r % 4 > 1 ? pineLit : pine, C_FAR);
-    }
-  });
 
-  smoke.forEach(p => {
+  if (!preview) smoke.forEach(p => {
     const f = p.l / p.m, r = 1 + f * 2.2;
     for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (i * i + j * j <= r * r && bayer(p.x + i, p.y + j) < 0.42 * (1 - f)) px(p.x + i, p.y + j, gloomy ? [84, 66, 116] : [96, 100, 128], C_FAR);
   });
@@ -2332,22 +2637,29 @@ function render(t, still) {
   /* camp unlocks, back to front */
   const lights = [], lv = scene.level;
   const P = n => SPR['p_' + n];
-  if (lv >= 7) blit(banners[scene.tint] || banners.amber, 84, HORIZON - 19);
+  const items = scene.items, pet = items.some(id => ['cat', 'owl', 'fox', 'wisp'].includes(id));
+  const props = items.some(id => ['tea', 'rack', 'scope', 'bonsai'].includes(id));
+  if (lv >= 7 && !props) blit(banners[scene.tint] || banners.amber, 83, HORIZON - 19);
   if (lv >= 5) {
-    const cy = 13 + Math.sin(t * 1.6) * 1.6;
-    blit(P('crystal'), 59, cy); lights.push([63.5, cy + 6, 15, [72, 220, 230], 0.75]);
-    if (Math.floor(t * 2.5) % 3 === 0) px(63 + Math.sin(t * 5) * 6, cy + 6 + Math.cos(t * 5) * 6, [160, 251, 245], C_EMIT);
+    const cy = 13 + Math.sin(t * 1.6);
+    blit(P('crystal'), 45, cy); lights.push([49.5, cy + 6, 15, [72, 220, 230], 0.75]);
+    if (Math.floor(t * 2.5) % 3 === 0) px(49 + Math.sin(t * 5) * 6, cy + 6 + Math.cos(t * 5) * 6, [160, 251, 245], C_EMIT);
   }
-  if (lv >= 3) blit(P('tomes'), 59, HORIZON - 11);
-  if (lv >= 4) { blit(P('rope'), 72, HORIZON - 4); blit(P('chalkMini'), 64, HORIZON + 3); }
-  if (lv >= 7) { blit(P('chestGilded'), 77, HORIZON + 3); if (Math.sin(t * 3) > 0.6) px(82 + Math.floor(t * 2) % 5, HORIZON + 5, [255, 248, 224], C_EMIT); }
-  if (lv >= 2) { blit(P('backpack'), 1, HORIZON - 7); blit(P('lamp'), 9, HORIZON - 5); lights.push([12.5, HORIZON, 13, [255, 176, 84], 0.55 + Math.sin(t * 5) * 0.05]); }
+  if (lv >= 3 && !pet) blit(P('tomes'), 59, HORIZON - 11);
+  if (lv >= 4 && !props) blit(P('rope'), 72, HORIZON - 4);
+  if (lv >= 4 && !pet) blit(P('chalkMini'), 64, HORIZON + 3);
+  if (lv >= 7 && !props) { blit(P('chestGilded'), 77, HORIZON + 3); if (Math.sin(t * 3) > 0.6) px(82 + Math.floor(t * 2) % 5, HORIZON + 5, [255, 248, 224], C_EMIT); }
+  if (lv >= 2 && !items.includes('stone') && !items.includes('rug')) {
+    blit(P('backpack'), 1, 41); blit(P('lamp'), 10, 43); lights.push([13, 46, 13, [255, 176, 84], 0.55 + Math.sin(t * 5) * 0.05]);
+  }
+  sanctuary(items, t, lights, day, floor);
 
   /* hero */
   const hero = heroSprite(lv, scene.cursed, still ? 0 : t, scene.hollowed || scene.wounded);
-  const hop = cheer && !still ? Math.round(Math.abs(Math.sin(t * 8)) * 4) : 0;
+  const overhead = items.includes('paper') || items.includes('chimes');
+  const hop = cheer && !still ? Math.round(Math.abs(Math.sin(t * 8)) * (overhead && lv >= 18 ? 1 : 4)) : 0;
   for (let x = 17; x < 33; x++) if (bayer(x, 44) < 0.7) px(x, HORIZON + 1, [18, 22, 36], C_NEAR);
-  blit(hero, 8, HORIZON - 32 - hop);
+  blit(hero, 9, HORIZON - 32 - hop);
 
   /* fire */
   for (let i = 0; i < 9; i++) {
@@ -2368,27 +2680,28 @@ function render(t, still) {
   lights.push([48.5, HORIZON - 5, (scene.hollowed ? 20 : 46) * (1 + flick), tint.light, power + flick]);
 
   if (scene.living) {
-    blit(P('book'), 17, HORIZON + 4); blit(P('studyLamp'), 29, HORIZON + 1);
+    blit(P('book'), 19, HORIZON + 4); blit(P('studyLamp'), 31, HORIZON + 1);
     lights.push([33, HORIZON + 5, 24, [255, 204, 120], 0.9]);
     const g = Math.floor(t * 3) % 6;
     px(20 + g, HORIZON + 2 - (g % 3), [255, 240, 160], C_EMIT); px(26 - g, HORIZON + 1 - (g % 2) * 2, [255, 224, 138], C_EMIT);
   }
 
-  embers.forEach(p => { if (p.l / p.m < 0.75 || Math.floor(p.l * 14) % 2) px(p.x, p.y, tint.ember[p.l / p.m > 0.6 ? 2 : p.c], C_EMIT); });
+  if (!preview) embers.forEach(p => { if (p.l / p.m < 0.75 || Math.floor(p.l * 14) % 2) px(p.x, p.y, tint.ember[p.l / p.m > 0.6 ? 2 : p.c], C_EMIT); });
   if (scene.fireflies && !gloomy) for (let i = 0; i < 9; i++) {
     const a = t * (0.35 + hash(i, 60) * 0.4) + i * 2.1, X = 48 + Math.sin(a) * (18 + hash(i, 61) * 26), Y = 27 + Math.sin(a * 1.7 + i) * 9;
+    if (X >= 57 && X <= 84) continue;
     const b = Math.sin(t * 3.2 + i * 1.9);
     if (b > -0.3) { px(X, Y, b > 0.4 ? [255, 240, 160] : [224, 160, 46], C_EMIT); if (b > 0.75) { px(X + 1, Y, [168, 101, 26], C_EMIT); px(X - 1, Y, [168, 101, 26], C_EMIT); } }
   }
-  ash.forEach(p => { px(p.x, p.y, p.r ? [96, 92, 156] : [124, 110, 150], C_EMIT); if (p.r) px(p.x - 0.5, p.y + 1, [70, 66, 122], C_EMIT); });
+  if (!preview) ash.forEach(p => { px(p.x, p.y, p.r ? [96, 92, 156] : [124, 110, 150], C_EMIT); if (p.r) px(p.x - 0.5, p.y + 1, [70, 66, 122], C_EMIT); });
 
   /* lighting */
-  const D = frameImg.data, LV = 7;
+  const D = frameImg.data, LV = 7, ambient = gloomy ? .45 : .62 + .21 * Math.max(0, Math.cos((hour - 12) * Math.PI / 14));
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x, k = cls[i], o = i * 4;
     let r = alb[i * 3], g = alb[i * 3 + 1], b = alb[i * 3 + 2];
     if (k !== C_EMIT) {
-      const amb = k === C_NEAR ? 0.5 : 1, gain = k === C_NEAR ? 1.05 : k === C_FAR ? 0.42 : 0.1, addv = k === C_NEAR ? 26 : k === C_FAR ? 20 : 22;
+      const amb = k === C_NEAR ? ambient : 1, gain = k === C_NEAR ? 1.05 : k === C_FAR ? 0.42 : 0.1, addv = k === C_NEAR ? 26 : k === C_FAR ? 20 : 22;
       let lr = 0, lg = 0, lb = 0;
       for (const L of lights) {
         const dx = x - L[0], dy = (y - L[1]) * 1.25, d = Math.sqrt(dx * dx + dy * dy) / L[2];
@@ -2413,24 +2726,23 @@ const Diorama = {
     if (!targets.includes(canvas)) targets.push(canvas);
     Diorama.fit(canvas);
   },
-  /* Snap to whole device pixels. Overshoot slightly and crop when that is nearly free. */
+  /* Keep both edges visible at an integer device-pixel scale. */
   fit(canvas) {
     const box = canvas.parentElement; if (!box) return;
     const dpr = window.devicePixelRatio || 1, w = box.clientWidth; if (!w) return;
-    const exact = w * dpr / W, up = Math.ceil(exact - 0.001);
-    const crop = (up * W - w * dpr) / 2 / up, s = Math.max(1, crop <= 7 ? up : Math.floor(exact));
+    const s = Math.max(1, Math.floor(w * dpr / W));
     canvas.style.width = s * W / dpr + 'px'; canvas.style.height = s * H / dpr + 'px';
   },
   tick(t, still) {
     targets = targets.filter(c => c.isConnected);
     const vis = targets.filter(c => c.offsetParent !== null || c.closest('.modal'));
     if (!vis.length) return;
-    if (!frameCanvas) {
-      frameCanvas = document.createElement('canvas'); frameCanvas.width = W; frameCanvas.height = H;
-      frameCtx = frameCanvas.getContext('2d'); frameImg = frameCtx.createImageData(W, H);
-    }
-    render(t, still);
+    render(t, still, scene);
     vis.forEach(c => c.getContext('2d').drawImage(frameCanvas, 0, 0));
+  },
+  preview(canvas, options, t, still) {
+    render(t, still, { ...scene, cursed: false, hollowed: false, wounded: false, living: false, fireflies: false, ...options }, true);
+    canvas.getContext('2d').drawImage(frameCanvas, 0, 0);
   }
 };
 

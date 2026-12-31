@@ -51,7 +51,8 @@ function fresh(today) {
     topics: Object.fromEntries(D.CLASSES.map(c => [c.id, ''])), living: false,
     bosses: {}, trophies: [], sessions: {}, workoutLog: [], machineLog: [], prs: [], lastGym: '', nextGym: 'P',
     bingo: { tiles: D.BINGO.map(mkTile), lines: [], focus: { week: '', ids: [] } },
-    shop: { owned: [], tint: 'amber' }, timer: null,
+    shop: { owned: [], tint: 'amber', equipped: Object.fromEntries(D.SLOTS.map(slot => [slot, { ids: [] }])) },
+    tower: { unlocked: 1, floor: 1 }, timer: null,
     settings: { stakes: 'auto', week: 0, crt: false, reduced: false, muted: false, haptics: true, bedtime: '23:30', ambient: false, compassExpanded: false,
       weekend: { sat: { ...D.WEEKEND.sat }, sun: { ...D.WEEKEND.sun } } },
     flags: { intro: false, armed: false, quarter: false }
@@ -194,8 +195,17 @@ function normalize(raw, today) {
   });
   s.bingo.lines = arr(rb.lines, 12).filter(n => Number.isInteger(n) && n >= 0 && n < 12);
   s.bingo.focus = { week: isKey(obj(rb.focus).week) ? rb.focus.week : '', ids: arr(obj(rb.focus).ids, 2).filter(n => Number.isInteger(n) && n >= 0 && n < 25) };
-  s.shop.owned = arr(obj(raw.shop).owned, 9).filter(x => D.SHOP.some(i => i.tint === x));
-  s.shop.tint = s.shop.owned.includes(obj(raw.shop).tint) ? raw.shop.tint : 'amber';
+  const shop = obj(raw.shop), tower = obj(raw.tower);
+  s.shop.owned = [...new Set(arr(shop.owned).filter(x => D.COSMETICS.some(i => (i.tint || i.id) === x)))];
+  for (const slot of D.SLOTS) {
+    const ids = slot === 'flame' ? [shop.tint] : arr(shop.equipped?.[slot]?.ids);
+    s.shop.equipped[slot].ids = [...new Set(ids.filter(id => s.shop.owned.includes(id) &&
+      D.COSMETICS.some(it => it.slot === slot && (it.tint || it.id) === id)))].slice(0, slot === 'props' ? 2 : 1);
+  }
+  s.shop.tint = s.shop.equipped.flame.ids[0] || 'amber';
+  const reached = D.floorAt(H.level), unlocked = int(tower.unlocked, 1, 1, D.FLOORS.length);
+  s.tower.unlocked = Math.max(reached, unlocked);
+  s.tower.floor = reached > unlocked ? reached : int(tower.floor, unlocked, 1, unlocked);
   const t = obj(raw.timer);
   if (t.total) s.timer = { total: int(t.total, 1500, 60, 14400), left: int(t.left, 0, 0, 14400), endAt: num(t.endAt, 0, 0, 1e14), running: !!t.running };
   const st = obj(raw.settings);
@@ -234,7 +244,8 @@ function applySync(state, metadataOnly) {
   const next = normalize(state, gameDay());
   next.syncMeta.deviceId = S.syncMeta.deviceId;
   next.timer = S.timer;
-  S = next; persist(); emit('synced');
+  const floors = D.FLOORS.slice(S.tower.unlocked, next.tower.unlocked);
+  S = next; persist(); emit('synced', floors);
 }
 function load(date) {
   previousSave = null;
@@ -475,6 +486,8 @@ function bank(x) {
   const h = S.hero, ups = [];
   h.xp += x;
   while (h.xp >= need(h.level)) { h.xp -= need(h.level); h.level++; ups.push(h.level); }
+  const floor = D.floorAt(h.level);
+  if (floor > S.tower.unlocked) S.tower.floor = S.tower.unlocked = floor;
   return ups;
 }
 /* Loose XP is taken first, then progress inside the current level. Never costs a level. */
@@ -880,9 +893,22 @@ function focusIds() { const w = mondayOf(S.lastDay); if (S.bingo.focus.week !== 
 function toggleFocus(i) { const f = focusIds(), at = f.indexOf(i); if (at >= 0) f.splice(at, 1); else if (f.length >= 2) return false; else f.push(i); done(); return true; }
 
 /* ---------- shop ---------- */
+function teleport(floor) {
+  if (!Number.isInteger(floor) || floor < 1 || floor > S.tower.unlocked) return false;
+  S.tower.floor = floor; save(); return true;
+}
+function equip(shop, it) {
+  const slot = shop.equipped[it.slot], id = it.tint || it.id;
+  slot.ids = slot.ids.includes(id) ? slot.ids.filter(x => x !== id) :
+    [...slot.ids, id].slice(it.slot === 'props' ? -2 : -1);
+  shop.tint = shop.equipped.flame.ids[0] || 'amber';
+}
 function shopState(it) {
   const h = S.hero;
-  if (it.tint) return S.shop.owned.includes(it.tint) ? { ok: true, owned: true, on: S.shop.tint === it.tint } : { ok: h.gold >= it.cost, why: 'NEED GOLD' };
+  if (it.slot) {
+    const id = it.tint || it.id;
+    return S.shop.owned.includes(id) ? { ok: true, owned: true, on: S.shop.equipped[it.slot].ids.includes(id) } : { ok: h.gold >= it.cost, why: 'NEED GOLD' };
+  }
   if (it.id === 'tonic' && h.hollow) return { ok: false, why: 'HOLLOWED' };
   if (it.id === 'tonic' && h.hp >= 100) return { ok: false, why: 'HP FULL' };
   if (it.id === 'shield' && h.extra >= 2) return { ok: false, why: 'MAX 2 EXTRA' };
@@ -892,11 +918,11 @@ function shopState(it) {
 function buy(id) {
   const it = D.SHOP.find(x => x.id === id); if (!it) return null;
   const st = shopState(it), h = S.hero;
-  if (st.owned) { S.shop.tint = st.on ? 'amber' : it.tint; done(); return { equip: true, on: !st.on, it }; }
+  if (st.owned) { equip(S.shop, it); done(); return { equip: true, on: !st.on, it }; }
   if (!st.ok) return { fail: st.why };
   h.gold -= it.cost;
   const out = { it };
-  if (it.tint) { S.shop.owned.push(it.tint); S.shop.tint = it.tint; }
+  if (it.slot) { S.shop.owned.push(it.tint || it.id); equip(S.shop, it); }
   else if (id === 'tonic') out.heal = heal(35);
   else if (id === 'shield') h.extra++;
   else if (id === 'ward') h.wards++;
@@ -942,7 +968,9 @@ function lightCampfire() {
     h.missRun = 0;
     if (h.hollow) { h.hollow.trial++; out.trial = h.hollow.trial; if (h.hollow.trial >= PEN.trialDays) { h.hollow = null; h.hp = PEN.trialHp; out.relit = true; } }
   }
+  const previousFloor = S.tower.unlocked;
   out.levels = bank(total); out.after = h.level;
+  out.floors = D.FLOORS.slice(previousFloor, S.tower.unlocked);
   const c = counts(day);
   const prev = day.recap;
   day.saved = true; day.status = 'saved';
@@ -1054,7 +1082,7 @@ window.QuestEngine = {
   completeQuest, undoQuest, shrinkQuest, deferQuest, deleteQuest, addQuest, setLearnText, toggleLiving, completeLearn, undoLearn,
   session, targets, exerciseOrder, swap, setActual, liftHistory, bestSet, epley, strengthSeries, logMachine, toggleSet, toggleExercise, sessionReady, finishSession, repeatSession, bestPR, logPR, undoPR,
   logActivity, undoActivity, bingoLabel, editPool, reroll, stretchState, toggleStretch,
-  LINES, tileDone, bingoStats, settleBingo, editTile, focusIds, toggleFocus, shopState, buy, timerLeft, startTimer, pauseTimer, dropTimer, finishTimer,
+  LINES, tileDone, bingoStats, settleBingo, editTile, focusIds, toggleFocus, shopState, buy, teleport, equip, timerLeft, startTimer, pauseTimer, dropTimer, finishTimer,
   restoreQuests() { const have = new Set(S.templates.map(t => t.id)); D.QUESTS.forEach(q => { if (!have.has(q.id)) S.templates.push({ ...q, days: q.days.slice() }); }); save(); }
 };
 })();
@@ -1296,9 +1324,11 @@ function mount(el) {
   const active = $('#active-boss', el);
   if (active) { shelfActor.set(E.bossAt().sprite, false); active.prepend(shelfActor.canvas); }
 }
+const campItems = shop => Object.values(shop.equipped).flatMap(slot => slot.ids);
 function syncScene() {
   const h = view(), b = UI.fakeBoss || E.bossAt();
-  X.Diorama.set({ cursed: !!h.cursed, wounded: h.hp <= 30, hollowed: !!h.hollow, fireflies: h.streak >= 7, living: S().living || Object.values(E.today().learn).some(l => l.living), level: h.level, tint: S().shop.tint, boss: b.sprite, bossDead: !!b.dead });
+  X.Diorama.set({ floor: UI.fake?.level ? D.floorAt(h.level) : S().tower.floor, items: campItems(S().shop),
+    cursed: !!h.cursed, wounded: h.hp <= 30, hollowed: !!h.hollow, fireflies: h.streak >= 7, living: S().living || Object.values(E.today().learn).some(l => l.living), level: h.level, tint: S().shop.tint, boss: b.sprite, bossDead: !!b.dead });
   actor.set(b.sprite, !!b.dead);
 }
 
@@ -1422,8 +1452,10 @@ function compassHtml() {
 }
 RENDER.camp = () => {
   const day = E.today(), now = phaseNow(), w = E.weekOf();
-  return `<div class="desktop-group camp-side"><div class="desktop-group camp-scroll"><div class="camp-top"><div class="scene ${H().cursed ? 'cursed-sky' : ''}" id="scene-slot"><span class="tag">${nice(S().lastDay)}</span><span class="tag r">${w === 0 ? 'TRAINING CAMP' : w === 11 ? 'FINALS' : w === 12 ? 'OFF-SEASON' : 'WEEK ' + w}</span></div>${bossHtml()}${pillsHtml()}</div>
-    <div id="compass" class="panel">${compassHtml()}</div></div>${saveHtml()}</div><div class="desktop-group camp-tasks">${alertsHtml()}
+  return `<div class="desktop-group camp-side"><div class="desktop-group camp-scroll"><div class="camp-top"><div class="scene ${H().cursed ? 'cursed-sky' : ''}" id="scene-slot">
+    <div class="scene-head"><span>${nice(S().lastDay)}</span><button data-act="teleport" aria-label="Floor Teleport, floor ${S().tower.floor}">FLR ${S().tower.floor}</button>
+    <span class="amber">${w === 0 ? 'TRAINING CAMP' : w === 11 ? 'FINALS' : w === 12 ? 'OFF-SEASON' : 'WEEK ' + w}</span></div></div>${bossHtml()}${pillsHtml()}</div></div>
+    <div id="compass" class="panel">${compassHtml()}</div>${saveHtml()}</div><div class="desktop-group camp-tasks">${alertsHtml()}
     <button class="btn block" data-act="activity">+ LOG ACTIVITY</button>
     <div class="section"><h2>${img('star', 24)}DAILY QUESTS<span class="end">${day.quests.filter(q => q.done).length}/${day.quests.length}</span></h2>
     ${D.PHASES.map(p => {
@@ -1842,20 +1874,36 @@ function bossShelf() {
   }).slice(-8);
   return `<div class="section"><h2>${img('trophy', 24)}BOSS SHELF<span class="end">${count}/${D.ENCOUNTERS.length}</span></h2><div class="shelf">${plaques.join('')}${extra.map(trophy).join('')}</div></div>`;
 }
+function shrineShop() {
+  const category = UI.category || 'ALL';
+  const row = it => {
+    const st = E.shopState(it);
+    const slot = it.category === 'LIFE' ? 'Wildlife' : it.slot === 'props' ? 'Props · 2 slots' : it.slot;
+    return `<div class="panel it">${img(it.icon, 40)}<div class="grow"><h3>${esc(it.name)}</h3>
+      ${slot ? `<span class="head small cyan">${slot}</span>` : ''}<p class="small muted">${it.desc}</p></div>
+      <button class="btn ${st.on ? 'on' : st.ok && !st.owned ? 'primary' : ''}" id="buy-${it.id}" data-act="buy" data-v="${it.id}"${st.ok ? '' : ' aria-disabled="true"'}>${st.owned ? st.on ? 'REMOVE' : 'EQUIP' : `${it.cost} G`}</button></div>`;
+  };
+  return `<h2>${img('lantern', 24)}SHRINE SHOP<span class="end gold">${H().gold} G</span></h2>
+    <div class="shop">${D.SHOP.filter(it => !it.slot).map(row).join('')}</div>
+    <h2>${img('tent', 24)}SANCTUARY<span class="end cyan">${S().shop.owned.length} / ${D.COSMETICS.length} OWNED</span></h2>
+    <div class="chips">${['ALL','FLAMES','CAMP','LIFE','PETS','PROPS'].map(c => `<button class="btn ${category === c ? 'on' : ''}" data-act="category" data-v="${c}" aria-pressed="${category === c}">${c}</button>`).join('')}</div>
+    <div class="shop">${D.COSMETICS.filter(it => category === 'ALL' || it.category === category).map(row).join('')}</div>`;
+}
 RENDER.stats = () => {
   const h = H(), saved = Object.values(S().days).filter(d => d.recap).sort((a, b) => a.d < b.d ? 1 : -1);
   const aura = S().prs.some(p => p.pr) || S().workoutLog.some(w => w.lifts.some(l => l.pr));
   return `<div class="desktop-group pedestal"><div class="section"><h2>${img('crown', 24)}CHARACTER SHEET</h2>
     <div class="panel row portrait ${h.cursed ? 'alarm' : ''}"><canvas id="character" width="36" height="36"></canvas>
     <div class="grow"><h3 class="cyan">LV ${h.level}<br>${E.rank(h.level)}</h3><p>${h.hp}/100 HP${h.cursed ? ' / CURSED' : ''}</p>
-    <p class="small">Push ${E.bestPR('push')} / Pull ${E.bestPR('pull')}</p>${aura ? '<h3 class="gold">STRENGTH AURA</h3>' : ''}</div></div></div>
+    <p class="small">Push ${E.bestPR('push')} / Pull ${E.bestPR('pull')}</p>${aura ? '<h3 class="gold">STRENGTH AURA</h3>' : ''}</div></div>
+    <button class="btn" data-act="ranks">VIEW RANKS</button></div>
     <div class="kpis"><div class="well"><b>${h.saves}</b>SAVED DAYS</div><div class="well"><b>${h.best}</b>BEST STREAK</div><div class="well"><b>${h.life}</b>TOTAL XP</div></div>
     </div><div class="desktop-group metrics">${movementStats()}
-    <div class="section"><h2>${img('lantern', 24)}SHRINE SHOP<span class="end gold">${h.gold} G</span></h2><div class="shop">${D.SHOP.map(it => { const st = E.shopState(it); return `<div class="panel it">${img(it.icon, 40)}<div class="grow"><h3>${it.name}</h3><p class="small muted">${it.desc}</p></div><button class="btn ${st.on ? 'on' : st.ok ? (st.owned ? '' : 'primary') : ''}" id="buy-${it.id}" data-act="buy" data-v="${it.id}"${st.ok ? '' : ' aria-disabled="true"'}>${st.owned ? st.on ? 'LIT' : 'LIGHT' : `${it.cost} G`}</button></div>`; }).join('')}</div></div>
     <div class="section"><h2>${img('camp', 24)}LAST 28 DAYS</h2><div class="panel form">${heatmap()}</div></div>
     <div class="section"><h2>${img('dumbbell', 24)}PUSH-UP MAX</h2><div class="panel">${lineChart('push', '#ff6229')}</div></div>
     <div class="section"><h2>${img('pullbar', 24)}PULL-UP MAX</h2><div class="panel">${lineChart('pull', '#2de2e6')}</div></div>
     <div class="section" id="strength">${timeline()}</div>${scoreboard()}
+    <div class="section" id="shrine">${shrineShop()}</div>
     <div class="section"><h2>${img('xp', 24)}XP BY SOURCE</h2><div class="panel">${catChart()}</div></div>
     ${bossShelf()}
     <div class="section"><h2>${img('scroll', 24)}SAVE CHRONICLE</h2>${saved.slice(0, UI.logs).map(d => `<div class="log well">${img(d.chest ? 'chestOpen' : 'camp', 32)}<div class="grow"><div class="d">${nice(d.d)}${d.cursed ? ' <span class="violet">CURSED</span>' : ''}</div><div class="small muted">${plural(d.recap.quests, 'quest')}, ${d.recap.learn} ${d.recap.learn === 1 ? 'class' : 'classes'}, ${plural(d.workouts, 'workout')}, ${d.dmg} damage</div></div><div class="d cyan">+${d.recap.banked}<br><span class="amber">${img('flame', 16)}${d.recap.streak}</span></div></div>`).join('') || '<p class="muted">Light your first campfire to start the chronicle.</p>'}${saved.length > UI.logs ? '<button class="btn block" data-act="logs">SHOW MORE</button>' : ''}</div>
@@ -1887,9 +1935,13 @@ async function saveDay(el) {
   else await banner(r.uncursed ? 'PENALTY ESCAPED!' : 'DAY SAVED', `${r.banked} XP banked at ${fmtX(r.mult)}`, { icon: 'camp', color: '#ffae33', buzz: [40, 60, 40, 60, 90] });
   if (r.relit) await banner('FIRE RELIT!', 'Redemption complete. Back to 60 HP.', { icon: 'camp', color: '#4ce062', sound: 'save' });
   if (r.levels.length) { win(3); await levelBanner(r.before, r.after); }
+  await floorBanners(r.floors);
   await bingoReward(r.bingo);
   if (!r.stoke) await recap(r).done;
   UI.busy = false;
+}
+async function floorBanners(floors) {
+  for (const f of floors) await banner(`FLOOR ${f.id} UNLOCKED:`, f.name.toUpperCase(), { icon: 'tent', sound: 'chime' });
 }
 function levelBanner(from, to) {
   const got = []; for (let l = from + 1; l <= to; l++) if (D.UNLOCKS[l]) got.push(D.UNLOCKS[l]);
@@ -1943,12 +1995,41 @@ function penaltyZone(html) {
   sfx('curse'); buzz([80, 50, 140]); flash('#ff2244');
   return m;
 }
-function heroPreview() {
-  let level = 1;
-  const m = openModal({ title: 'HERO TIERS', render: () => `<div class="portrait"><canvas width="36" height="36"></canvas><h3 class="cyan">LV ${level} / ${E.rank(level)}</h3></div>
-    <div class="weeks">${Array.from({ length: 20 }, (_, i) => `<button class="btn ${i + 1 === level ? 'on' : ''}" data-act="tier" data-v="${i + 1}">${i + 1}</button>`).join('')}</div>` });
-  m.select = n => { level = n; m.refresh(); };
-  m.draw = (ms, reduced) => X.drawHero($('canvas', m.el), level, false, reduced ? 0 : ms / 1000);
+function heroPreview(preview = false) {
+  const ranks = D.RANKS.slice().reverse();
+  const m = openModal({ title: 'HERO RANKS', render: () => `<div class="ranks">${ranks.map(([level, name], i) => {
+    const locked = level > H().level;
+    return `<div class="well"><canvas class="${locked && !preview ? 'silhouette' : ''}" width="36" height="36" data-level="${level}" aria-label="${name}"></canvas>
+      <h3 class="cyan">${name[0]}-RANK</h3><p class="small">Lv ${level}${ranks[i + 1] ? '–' + (ranks[i + 1][0] - 1) : '+'}</p>
+      <span class="head ${locked ? 'muted' : 'gold'}">${locked ? 'LOCKED' : 'OPEN'}</span></div>`;
+  }).join('')}</div><button class="btn" data-act="rank-toggle" aria-pressed="${preview}">${preview ? 'HIDE' : 'SHOW'} PREVIEW</button>` });
+  m.toggle = () => { preview = !preview; m.refresh(); };
+  m.draw = (ms, reduced) => m.el.querySelectorAll('canvas').forEach(c => X.drawHero(c, +c.dataset.level, false, reduced ? 0 : ms / 1000));
+}
+function floorTeleport() {
+  const m = openModal({ title: 'FLOOR TELEPORT', icon: 'tent', render: () => D.FLOORS.map(f =>
+    `<button class="btn ${f.id === S().tower.floor ? 'on' : ''}" data-act="floor" data-v="${f.id}" ${f.id > S().tower.unlocked ? 'disabled' : ''}>${f.id} · ${f.name} · ${f.id > S().tower.unlocked ? 'LOCKED LV ' + f.level : f.id === S().tower.floor ? 'HERE' : 'VISIT'}</button>`).join('') });
+  m.select = floor => { if (E.teleport(floor)) { m.close(); render(); sfx('chime'); } };
+}
+function sanctuaryPreview() {
+  let floor = S().tower.floor;
+  const shop = structuredClone(S().shop);
+  const m = openModal({ title: 'FLOOR & SANCTUARY', render: () => `<div class="preview-stage">
+    <div class="scene"><canvas width="96" height="56"></canvas></div>
+    <h3 class="cyan">${floor} · ${D.FLOORS[floor - 1].name}</h3>
+    <div class="seg">${D.FLOORS.map(f => `<button class="btn ${floor === f.id ? 'on' : ''}" data-act="floor" data-v="${f.id}">${f.id}</button>`).join('')}</div></div>
+    <p class="small muted">Preview only. No gold spent or changes saved.</p>
+    <div class="chips">${D.COSMETICS.map(it => {
+      const active = shop.equipped[it.slot].ids.includes(it.tint || it.id);
+      return `<button class="btn ${active ? 'on' : ''}" data-act="try-item" data-v="${it.id}" aria-pressed="${active}">${img(it.icon, 32)}${esc(it.name)}</button>`;
+    }).join('')}</div>` });
+  m.select = n => { floor = n; m.refresh(); };
+  m.tryItem = id => { E.equip(shop, D.COSMETICS.find(it => it.id === id)); m.refresh(); };
+  m.after = () => X.Diorama.fit($('canvas', m.el));
+  m.after();
+  m.draw = (ms, reduced) => X.Diorama.preview($('canvas', m.el), {
+    floor, items: campItems(shop), tint: shop.tint, level: D.FLOORS[floor - 1].level
+  }, ms / 1000, reduced);
 }
 
 /* ---------- day rollover ---------- */
@@ -2069,7 +2150,7 @@ function settingsModal() {
     <div class="section"><h3 class="amber">DAILY RITUALS</h3>
       <button class="btn" data-act="pools">EDIT QUEST POOLS</button>
       <label class="f">BEDTIME TARGET<input type="time" class="in" data-in="bedtime" value="${s.bedtime}" required></label>${sw('ambient', 'Bedtime wind & embers', s.ambient)}</div>
-    <div class="section"><h3 class="amber">TRAINING SANDBOX</h3><p class="small muted">Visual previews only. Your save is never touched.</p><div class="two">${[['dmg', 'TEST DAMAGE'], ['curse', 'CURSED'], ['hollow', 'HOLLOWED'], ['shield', 'SHIELD BREAK'], ['level', 'LEVEL UP'], ['boss', 'PREVIEW BOSS'], ['penalty', 'Preview Penalty Zone'], ['bed', 'Preview Bedtime'], ['hero', 'Preview Hero Tiers (Lv 1–20)']].map(([v, n]) => `<button class="btn" data-act="sandbox" data-v="${v}">${n}</button>`).join('')}</div></div>
+    <div class="section"><h3 class="amber">TRAINING SANDBOX</h3><p class="small muted">Visual previews only. Your save is never touched.</p><button class="btn" data-act="sandbox" data-v="sanctuary">Preview Floor &amp; Sanctuary</button><div class="two">${[['dmg', 'TEST DAMAGE'], ['curse', 'CURSED'], ['hollow', 'HOLLOWED'], ['shield', 'SHIELD BREAK'], ['level', 'LEVEL UP'], ['boss', 'PREVIEW BOSS'], ['penalty', 'Preview Penalty Zone'], ['bed', 'Preview Bedtime'], ['hero', 'Preview Hero Ranks']].map(([v, n]) => `<button class="btn" data-act="sandbox" data-v="${v}">${n}</button>`).join('')}</div></div>
     <div class="section"><h3 class="amber">DAY COMPASS</h3>${sw('compassExpanded', 'Expand Day Compass', s.compassExpanded, 'Suggested windows never cost HP.')}
       ${weekendSettings()}</div>
     <div class="section"><h3 class="amber">CLASS SCHEDULE</h3>
@@ -2116,7 +2197,8 @@ function fake(over, ms = 5000) {
 function sandbox(v) {
   if (v === 'penalty') return penaltyZone('<p>Preview only / -25 HP / 40% loose XP dropped as a Soul.</p>');
   if (v === 'bed') return bedtime();
-  if (v === 'hero') return heroPreview();
+  if (v === 'hero') return heroPreview(true);
+  if (v === 'sanctuary') return sanctuaryPreview();
   if (v === 'boss') { bossPreview(); return; }
   while (top()) top().close();
   const at = { x: innerWidth / 2, y: innerHeight / 2 };
@@ -2202,7 +2284,12 @@ const ACT = {
     sfx('chime'); render(); toast('Rerolled. Next free roll tomorrow.');
   },
   'test-sound': () => { const ok = A.test(); $('#audio-status').textContent = `Audio session: ${A.session()}${ok ? '' : ' / unavailable'}`; },
-  tier: el => top().select(+el.dataset.v),
+  teleport: floorTeleport,
+  floor: el => top().select(+el.dataset.v),
+  'try-item': el => top().tryItem(el.dataset.v),
+  ranks: () => heroPreview(),
+  'rank-toggle': () => top().toggle(),
+  category: el => { UI.category = el.dataset.v; $('#shrine').innerHTML = shrineShop(); },
   bed: () => { top().close(); bedtime(); },
   wake: () => { top().close(); },
   close: () => { sfx('tap'); if (top()) top().close(); },
@@ -2482,10 +2569,11 @@ async function boot() {
   document.documentElement.style.setProperty('--tx', `url(${X.texture('panel')})`);
   const blocked = () => toast('This browser is blocking storage. Progress will be lost when you close the page.', { bad: true, ms: 9000 });
   let ready = false;
-  E.onEmit(event => {
+  E.onEmit((event, floors) => {
     if (event === 'memory') blocked();
     if (event === 'changed') cloud?.changed();
     if (event === 'synced' && ready) {
+      if (floors?.length) floorBanners(floors);
       const drafts = ['push', 'pull'].map(k => $('#pr-' + k)?.value);
       applySettings(); render();
       drafts.forEach((v, i) => { if (v) $('#pr-' + ['push', 'pull'][i]).value = v; });
@@ -2511,7 +2599,10 @@ async function boot() {
   });
   addEventListener('online', () => { if (cloud?.info.auto) cloud.sync(); });
   addEventListener('offline', () => cloud?.offline());
-  addEventListener('resize', () => { sizeDust(); X.Diorama.fit(campCanvas); const c = $('#recap-scene canvas'); if (c) X.Diorama.fit(c); });
+  addEventListener('resize', () => {
+    sizeDust(); X.Diorama.fit(campCanvas);
+    document.querySelectorAll('#recap-scene canvas, .preview-stage canvas').forEach(c => X.Diorama.fit(c));
+  });
   addEventListener('storage', e => {
     cloud?.storageChanged(e.key);
     if (e.key === E.KEY) { E.load(E.gameDay()); applySettings(); render(true); }
