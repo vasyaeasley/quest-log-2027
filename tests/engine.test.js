@@ -135,3 +135,84 @@ test('penalty requires movement or learning plus two quests, reclaims soul only 
   assert.equal(E.lightCampfire().soul, 30);
   assert.equal(E.S.hero.cursed, false);
 });
+
+test('only the recommended gym split advances the queue, including after reload', () => {
+  fresh();
+  function finish(id, week = 1) {
+    const plan = QDATA.SESSIONS.find(s => s.id === id);
+    for (const e of plan.order) if (e !== plan.optional) E.toggleExercise(week, id, e);
+    const { a } = E.finishSession(week, id);
+    assert.deepEqual([a.xp, a.dmg, a.gold, a.crit], [55, 50, 12, true]);
+  }
+  assert.equal(E.S.nextGym, 'P');
+  finish('P');
+  assert.equal(E.S.nextGym, 'R');
+  finish('R');
+  assert.equal(E.S.nextGym, 'L');
+  assert.equal(E.S.workoutLog.at(-1).lifts.length, 4);
+  finish('P', 2);
+  finish('H');
+  E.load(start);
+  assert.deepEqual([E.S.lastGym, E.S.nextGym], ['P', 'L']);
+  finish('L');
+  assert.deepEqual([E.S.lastGym, E.S.nextGym], ['L', 'P']);
+});
+
+test('gym set counts follow the selected finisher, without changing progressions or Home', () => {
+  fresh();
+  const x = E.session(1, 'P');
+  assert.deepEqual(Object.values(x.sets).map(a => a.length), [3, 2, 2, 2, 1]);
+  E.toggleExercise(1, 'P', 'incline');
+  E.swap(1, 'P', 'drop', 'Tricep Rope Pushdown');
+  E.setActual(1, 'P', 'drop', 1, 'reps', 11);
+  E.load(start);
+  const restored = E.session(1, 'P');
+  assert.equal(restored.actual.drop[1].reps, 11);
+  assert.deepEqual(restored.sets.incline, [true, true]);
+  E.swap(1, 'P', 'drop', 'Mechanical Drop Set');
+  assert.deepEqual(restored.sets.drop, [false]);
+  assert.deepEqual(Object.values(E.session(1, 'H').sets).map(a => a.length), [3, 5, 3, 1]);
+  assert.equal(E.session(1, 'R').sets.pull.length, 5);
+});
+
+test('v1.1 preserves partial workouts, migrates unused cards and seeds the queue from gym history', () => {
+  fresh({
+    workoutLog: [{ d: '2027-01-03', k: 'W1-R' }, { d: '2027-01-04', k: 'W1-H' }],
+    sessions: {
+      'W1-P': { sets: { press: [true, true, false] }, actual: { press: [{ lb: 20, reps: 10 }, { lb: 25, reps: 8 }, { lb: 30, reps: 6 }] } },
+      'W1-L': { sets: { squat: [false, false, false] } }
+    }
+  });
+  assert.deepEqual([E.S.lastGym, E.S.nextGym], ['R', 'L']);
+  assert.equal(E.session(1, 'L').sets.squat.length, 2);
+  E.save(); E.load(start);
+  const x = E.session(1, 'P');
+  assert.deepEqual(x.sets.press, [true, true, false]);
+  assert.equal(x.actual.press[2].lb, 30);
+  for (const e in x.sets) E.toggleExercise(1, 'P', e);
+  assert.ok(E.finishSession(1, 'P'));
+  E.settle('2027-01-06');
+  assert.ok(E.repeatSession(1, 'P'));
+  assert.equal(E.session(1, 'P').sets.dip.length, 2);
+  assert.equal(E.liftHistory().get('Machine / DB Overhead Press').last[2].reps, 6);
+});
+
+test('existing shared-sprite bosses and trophies migrate without resetting damage or defeat dates', () => {
+  const boss = QDATA.ENCOUNTERS[7];
+  fresh({ bosses: { W8: { ...boss, hp: 317, sprite: 'chimera' } },
+    trophies: [{ id: 'W6', day: '2027-02-10', sprite: 'wraith' }] });
+  assert.equal(E.bossAt(boss.start).hp, 317);
+  assert.equal(E.bossAt(boss.start).sprite, 'hydra');
+  assert.deepEqual([E.S.trophies[0].sprite, E.S.trophies[0].day], ['serpent', '2027-02-10']);
+});
+
+test('weekly bosses have distinct pixel silhouettes, not just different palette keys', () => {
+  require('../sprites.js');
+  assert.deepEqual(Sprites.problems, []);
+  const masks = QDATA.ENCOUNTERS.map(e => {
+    const sprite = Sprites.SPR['boss_' + e.sprite];
+    const alpha = sprite.rgba.filter((_, i) => i % 4 === 3);
+    return alpha.join(',');
+  });
+  assert.equal(new Set(masks).size, 11);
+});

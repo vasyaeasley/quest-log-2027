@@ -2,7 +2,7 @@
 
 A pixel-RPG quest log for UCR Winter 2027: rotating daily quests, a coursework queue, a 10-week hybrid strength plan, a Bingo card and weekly bosses. It is an offline-ready web app in plain HTML, CSS and JavaScript, with no build step and no libraries.
 
-**v1.1.0** keeps the v2 save key (`quest2027_rpg_v2`) and backup format. Existing days, schedules, custom repeats, Bingo progress and training history remain intact. In-progress A/B/C circuits are accessible under Home / Express for their original week.
+**v1.2.0** keeps the v2 save key (`quest2027_rpg_v2`) and backup format. Finish an in-progress v1.1 workout with its original sets; repeating it starts the new plan. Older A/B/C circuits are still accessible under Home / Express for their original week.
 
 ## Run it locally
 
@@ -44,6 +44,7 @@ Progress lives only in this browser's storage. Clearing site data deletes it. Us
 - XP stays loose until you light the campfire. An unsaved day counts as missed, even if you did some work.
 - The day rolls over at 4:00 AM local time.
 - Before Jan 4, 2027 you are in Training Camp and nothing hurts. Settings has a sandbox for previewing damage and bosses.
+- Stats hides future opponents behind sealed plaques. Each of the 11 encounters has its own sprite. The current boss is animated; defeated bosses display the date you beat them. Preview Boss in the sandbox reveals future encounters.
 - From Jan 4 a missed day costs 25 HP and your streak. The first miss drops 40% of loose XP. Another miss shatters the Soul. While cursed, earn 0.75x XP. Escape in one day: learn or train, complete two quests (shrunk counts), then light the fire to reclaim 75% of the Soul.
 - A Soul Ward is used automatically on a missed day.
 - You can keep earning after saving. "Stoke the fire" banks the extra XP.
@@ -51,7 +52,11 @@ Progress lives only in this browser's storage. Clearing site data deletes it. Us
 
 ## Training
 
-Pick any split on any day. Tap an exercise for individual sets, or check the whole block. Enter actual pounds and reps for estimated one-rep max (Epley) and session volume records. Gray numbers are last session's values, not logged sets. Use seconds for planks. Swapping a lift resets only that exercise's current sets.
+**Up Next** rotates Upper Push → Upper Pull → Legs & Core. Pick any split on any day. Going out of order or doing Home / Express pays in full and leaves the recommendation in place.
+
+Gym sessions use two hard working sets per lift, with exercise-specific reps in reserve (RIR). Tap the set badge for warm-up and rest guidance. Push-ups and pull-ups keep their 10-week progressions. The push finisher is one continuous drop set, or swap to two sets of pushdowns. Face pulls and calf raises are optional.
+
+Tap an exercise for individual sets, or check the whole block. Enter actual pounds and reps for estimated one-rep max (Epley) and session volume records. Gray numbers are last session's values, not logged sets. Use seconds for planks. Swapping a lift resets only that exercise's current sets.
 
 A split earns 55 XP, 50 damage and 12 gold. Pair it with any run, climb or sport in either order for one daily hybrid bonus. Two warmups, one full run, one climb and two sports pay out each day. Further runs earn 10 XP; all entries count in Stats. A run, climb or 20+ minute sport qualifies as movement for the campfire. Undo an unbanked activity the same day from Train or Camp's activity picker.
 
