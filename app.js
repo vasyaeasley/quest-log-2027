@@ -27,19 +27,20 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 
 /* ---------- state ---------- */
 let S = null, memoryOnly = false, emit = () => {};
-const mkDay = d => ({ d, quests: [], learn: {}, saved: false, status: '', xp: 0, dmg: 0, cursed: false, cut: 0, chest: false, sprints: 0, workouts: 0, made: false, recap: null });
+const mkDay = d => ({ d, quests: [], learn: {}, saved: false, status: '', xp: 0, dmg: 0, cursed: false, cut: 0, chest: false, sprints: 0, workouts: 0, made: false, recap: null,
+  rerolled: false, activities: [], combo: null, hits: [], linkedRewards: [] });
 const mkTile = t => ({ type: t.type, short: t.short, title: t.title, icon: t.icon, done: false, count: 0, target: t.target || 1, subs: (t.subs || []).map(x => ({ t: x, d: false })), paid: false });
 function fresh(today) {
   return {
-    v: VERSION, created: today, lastDay: today,
+    v: VERSION, created: today, lastDay: today, poolsReady: true,
     hero: { level: 1, xp: 0, loose: 0, hp: 100, gold: 0, streak: 0, best: 0, saves: 0, free: 2, extra: 0, wards: 0, disc: 0, cursed: false, missRun: 0, soul: null, hollow: null, multBreak: '', life: 0 },
     cat: { quest: 0, learn: 0, train: 0, bingo: 0, boss: 0, focus: 0, chest: 0 },
     days: {}, queue: [], templates: D.QUESTS.map(q => ({ ...q, days: q.days.slice() })),
-    schedule: Object.fromEntries(D.CLASSES.map(c => [c.id, [1, 2, 3, 4, 5]])), topics: Object.fromEntries(D.CLASSES.map(c => [c.id, ''])), living: false,
+    schedule: { phys130b: [2, 4, 5], phys135b: [1, 3, 4, 5], chem: [2, 3, 4], russian: [1, 2, 3, 4] }, topics: Object.fromEntries(D.CLASSES.map(c => [c.id, ''])), living: false,
     bosses: {}, trophies: [], sessions: {}, workoutLog: [], prs: [],
     bingo: { tiles: D.BINGO.map(mkTile), lines: [], focus: { week: '', ids: [] } },
     shop: { owned: [], tint: 'amber' }, timer: null,
-    settings: { stakes: 'auto', week: 0, crt: false, reduced: false, muted: false, haptics: true },
+    settings: { stakes: 'auto', week: 0, crt: false, reduced: false, muted: false, haptics: true, bedtime: '23:30', ambient: false },
     flags: { intro: false, armed: false, quarter: false }
   };
 }
@@ -52,7 +53,14 @@ const idOf = v => str(v, 40).replace(/[^\w@-]/g, '') || uid();
 const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {};
 const arr = (v, max = 5000) => Array.isArray(v) ? v.slice(0, max) : [];
 const oneOf = (v, list, d) => list.includes(v) ? v : d;
-const normAward = a => a && typeof a === 'object' ? { xp: int(a.xp, 0), gold: int(a.gold, 0), dmg: int(a.dmg, 0), crit: !!a.crit, boss: str(a.boss, 40), disc: oneOf(a.disc, ['', 'step', 'full'], ''), heal: int(a.heal, 0), banked: !!a.banked } : null;
+const normAward = a => a && typeof a === 'object' ? { xp: int(a.xp, 0), gold: int(a.gold, 0), dmg: int(a.dmg, 0), crit: !!a.crit, boss: str(a.boss, 40), hitId: str(a.hitId, 40), disc: oneOf(a.disc, ['', 'step', 'full'], ''), heal: int(a.heal, 0), banked: !!a.banked } : null;
+const normSets = sets => arr(sets, 12).map(s => ({ lb: num(obj(s).lb, null, 0, 5000), reps: int(obj(s).reps, null, 1, 9999) || null }));
+function normActivity(a) {
+  return { id: idOf(a.id), kind: a.kind, type: oneOf(a.type, D.ACTIVITIES[a.kind], D.ACTIVITIES[a.kind][0]),
+    label: str(a.label, 60), miles: num(a.miles, 0, 0, 1000), minutes: int(a.minutes, 0, 0, 1440), grade: str(a.grade, 12),
+    intensity: oneOf(a.intensity, ['Light', 'Moderate', 'Hard'], 'Moderate'), friends: !!a.friends, note: str(a.note, 200),
+    tile: int(a.tile, -1, -1, 24), award: normAward(a.award) };
+}
 const normQuest = q => ({
   id: idOf(q.id), title: str(q.title, 140, 'Quest'), shrink: str(q.shrink, 140), phase: oneOf(q.phase, D.PHASES.map(p => p.id), 'morning'), tier: oneOf(q.tier, ['S', 'M', 'L'], 'M'),
   core: q.core ? idOf(q.core) : '', done: !!q.done, shrunk: !!q.shrunk, deferred: !!q.deferred, overdue: !!q.overdue, roll: num(q.roll, Math.random(), 0, 1), award: normAward(q.award)
@@ -65,7 +73,8 @@ function normalize(raw, today) {
   H.level = int(h.level, 1, 1, 999); H.xp = int(h.xp, 0, 0, need(H.level) - 1); H.loose = int(h.loose, 0); H.hp = int(h.hp, 100, 0, 100); H.gold = int(h.gold, 0);
   H.streak = int(h.streak, 0); H.best = Math.max(H.streak, int(h.best, 0)); H.saves = int(h.saves, 0); H.free = int(h.free, 2, 0, 2); H.extra = int(h.extra, 0, 0, 4); H.wards = int(h.wards, 0, 0, 9);
   H.disc = int(h.disc, 0, 0, 2); H.cursed = !!h.cursed; H.missRun = int(h.missRun, 0); H.multBreak = isKey(h.multBreak) ? h.multBreak : ''; H.life = int(h.life, 0);
-  if (h.soul && isKey(h.soul.from)) H.soul = { xp: int(h.soul.xp, 0), from: h.soul.from };
+  H.free = Math.min(H.free, 4 - H.extra);
+  if (h.soul && isKey(h.soul.from) && int(h.soul.xp, 0) > 0) H.soul = { xp: int(h.soul.xp, 0), from: h.soul.from };
   if (h.hollow) H.hollow = { trial: int(h.hollow.trial, 0, 0, 1) };
   if (!H.hollow && H.hp === 0) H.hp = 1;
   for (const k in s.cat) s.cat[k] = int(obj(raw.cat)[k], 0);
@@ -73,6 +82,11 @@ function normalize(raw, today) {
     if (!isKey(d) || !r) continue;
     const day = mkDay(d);
     day.quests = arr(r.quests, 200).filter(Boolean).map(normQuest);
+    day.rerolled = !!r.rerolled;
+    day.activities = arr(r.activities).filter(a => a && Object.hasOwn(D.ACTIVITIES, a.kind) && a.award).map(normActivity).filter(a => a.award);
+    day.combo = normAward(r.combo);
+    day.hits = arr(r.hits, 12).filter(Boolean).map(x => ({ id: idOf(x.id), label: str(x.label, 60), dmg: int(x.dmg, 0) }));
+    day.linkedRewards = arr(r.linkedRewards, 37).filter(x => x && normAward(x.award)).map(x => ({ line: !!x.line, i: int(x.i, 0, 0, x.line ? 11 : 24), award: normAward(x.award) }));
     for (const c of D.CLASSES) { const l = obj(obj(r.learn)[c.id]); day.learn[c.id] = { topic: str(l.topic, 160), note: str(l.note, 280), done: !!l.done, living: !!l.living, award: normAward(l.award) }; }
     day.saved = !!r.saved; day.status = oneOf(r.status, ['', 'saved', 'missed', 'rest', 'ward', 'safe'], ''); day.xp = int(r.xp, 0); day.dmg = int(r.dmg, 0);
     ['cursed', 'chest', 'made'].forEach(k => { day[k] = !!r[k]; });
@@ -81,19 +95,37 @@ function normalize(raw, today) {
     s.days[d] = day;
   }
   s.queue = arr(raw.queue, 500).filter(q => q && isKey(q.due)).map(q => ({ ...normQuest(q), due: q.due }));
-  if (Array.isArray(raw.templates)) s.templates = raw.templates.slice(0, 60).filter(Boolean).map(t => ({ id: idOf(t.id), title: str(t.title, 140, 'Quest'), shrink: str(t.shrink, 140), phase: oneOf(t.phase, D.PHASES.map(p => p.id), 'morning'), tier: oneOf(t.tier, ['S', 'M', 'L'], 'M'), days: arr(t.days, 7).filter(n => Number.isInteger(n) && n >= 0 && n < 7) }));
+  if (Array.isArray(raw.templates)) {
+    const templates = arr(raw.templates).filter(Boolean).map(t => ({ id: idOf(t.id), title: str(t.title, 140, 'Quest'), shrink: str(t.shrink, 140), phase: oneOf(t.phase, D.PHASES.map(p => p.id), 'morning'), tier: oneOf(t.tier, ['S', 'M', 'L'], 'M'), pool: !!t.pool, days: arr(t.days, 7).filter(n => Number.isInteger(n) && n >= 0 && n < 7) }));
+    // Replace only the old built-in templates, never today's roll or user repeats.
+    if (raw.poolsReady) s.templates = templates;
+    else s.templates.push(...templates.filter(t => !/^q-(water|targets|class|library|outside|move|pset|pack|lights)$/.test(t.id)));
+  }
   for (const c of D.CLASSES) { if (Array.isArray(obj(raw.schedule)[c.id])) s.schedule[c.id] = raw.schedule[c.id].filter(n => Number.isInteger(n) && n >= 0 && n < 7).slice(0, 7); s.topics[c.id] = str(obj(raw.topics)[c.id], 160); }
   s.living = !!raw.living;
   for (const [id, b] of Object.entries(obj(raw.bosses)).slice(-200)) if (b && isKey(b.start) && isKey(b.end)) s.bosses[idOf(id)] = { id: idOf(id), week: int(b.week, 0, 0, 12), start: b.start, end: b.end, sprite: str(b.sprite, 20).replace(/\W/g, '') || 'slime', name: str(b.name, 40), taunt: str(b.taunt, 120), max: int(b.max, 400, 1), hp: int(b.hp, 400), dead: isKey(b.dead) ? b.dead : '', struck: !!b.struck };
   s.trophies = arr(raw.trophies, 300).filter(Boolean).map(t => ({ id: idOf(t.id), name: str(t.name, 40), sprite: str(t.sprite, 20).replace(/\W/g, '') || 'slime', day: isKey(t.day) ? t.day : today }));
-  for (const [k, v] of Object.entries(obj(raw.sessions))) if (/^W([1-9]|10)-[ABC]$/.test(k) && v) s.sessions[k] = { sets: Object.fromEntries(Object.keys(D.EXERCISES).map(e => [e, arr(obj(v.sets)[e], 12).map(Boolean)])), done: isKey(v.done) ? v.done : '', times: int(v.times, 0) };
-  s.workoutLog = arr(raw.workoutLog).filter(w => w && isKey(w.d)).map(w => ({ d: w.d, k: str(w.k, 8).replace(/[^\w-]/g, ''), xp: int(w.xp, 0) }));
+  for (const b of Object.values(s.bosses)) {
+    const current = D.ENCOUNTERS[b.week - 1] || (b.week === 0 ? D.TRAINING_BOSS : null);
+    if (current) { b.name = current.name; b.sprite = current.sprite; }
+    b.bounty = normAward(obj(obj(raw.bosses)[b.id]).bounty);
+  }
+  for (const [k, v] of Object.entries(obj(raw.sessions))) if (/^W([1-9]|10)-[ABCPRLH]$/.test(k) && v) {
+    const x = s.sessions[k] = { sets: {}, actual: {}, swaps: {}, done: isKey(v.done) ? v.done : '', times: int(v.times, 0) };
+    for (const e of split(k.slice(-1)).order) {
+      x.sets[e] = arr(obj(v.sets)[e], 12).map(Boolean);
+      x.actual[e] = normSets(obj(v.actual)[e]);
+      x.swaps[e] = str(obj(v.swaps)[e], 60);
+    }
+  }
+  s.workoutLog = arr(raw.workoutLog).filter(w => w && isKey(w.d)).map(w => ({ d: w.d, k: str(w.k, 8).replace(/[^\w-]/g, ''), xp: int(w.xp, 0),
+    lifts: arr(w.lifts, 5).filter(Boolean).map(l => ({ name: str(l.name, 60), sets: normSets(l.sets), pr: !!l.pr })) }));
   s.prs = arr(raw.prs).filter(p => p && isKey(p.d) && (p.k === 'push' || p.k === 'pull')).map(p => ({ d: p.d, k: p.k, r: int(p.r, 0, 0, 999), pr: !!p.pr, award: normAward(p.award) }));
   const rb = obj(raw.bingo), rt = arr(rb.tiles, 25);
   if (rt.length === 25) s.bingo.tiles = rt.map((t, i) => {
     t = obj(t); const base = s.bingo.tiles[i];
     if (i === 12) return { ...base, paid: !!t.paid };
-    return { type: oneOf(t.type, ['once', 'count', 'project'], base.type), short: str(t.short, 14, base.short), title: str(t.title, 160, base.title), icon: oneOf(t.icon, D.TILE_ICONS, 'star'), done: !!t.done, count: int(t.count, 0, 0, 9999), target: int(t.target, 1, 1, 9999), subs: arr(t.subs, 20).filter(Boolean).map(x => ({ t: str(x.t, 100), d: !!x.d })), paid: !!t.paid };
+    return { type: oneOf(t.type, ['once', 'count', 'project'], base.type), short: str(t.short, 14).trim() || base.short, title: str(t.title, 160).trim() || base.title, icon: oneOf(t.icon, D.TILE_ICONS, 'star'), done: !!t.done, count: int(t.count, 0, 0, 9999), target: int(t.target, 1, 1, 9999), subs: arr(t.subs, 20).filter(Boolean).map(x => ({ t: str(x.t, 100), d: !!x.d })), paid: !!t.paid };
   });
   s.bingo.lines = arr(rb.lines, 12).filter(n => Number.isInteger(n) && n >= 0 && n < 12);
   s.bingo.focus = { week: isKey(obj(rb.focus).week) ? rb.focus.week : '', ids: arr(obj(rb.focus).ids, 2).filter(n => Number.isInteger(n) && n >= 0 && n < 25) };
@@ -102,7 +134,8 @@ function normalize(raw, today) {
   const t = obj(raw.timer);
   if (t.total) s.timer = { total: int(t.total, 1500, 60, 14400), left: int(t.left, 0, 0, 14400), endAt: num(t.endAt, 0, 0, 1e14), running: !!t.running };
   const st = obj(raw.settings);
-  s.settings = { stakes: oneOf(st.stakes, ['auto', 'safe', 'hard'], 'auto'), week: int(st.week, 0, 0, 11), crt: !!st.crt, reduced: !!st.reduced, muted: !!st.muted, haptics: st.haptics !== false };
+  Object.assign(s.settings, { stakes: oneOf(st.stakes, ['auto', 'safe', 'hard'], 'auto'), week: int(st.week, 0, 0, 11), crt: !!st.crt, reduced: !!st.reduced, muted: !!st.muted, haptics: st.haptics !== false, ambient: !!st.ambient });
+  if (typeof st.bedtime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(st.bedtime)) s.settings.bedtime = st.bedtime;
   for (const k in s.flags) s.flags[k] = !!obj(raw.flags)[k];
   return s;
 }
@@ -152,13 +185,40 @@ const scheduled = (cid, d = S.lastDay) => (S.schedule[cid] || []).includes(dow(d
 
 /* ---------- days ---------- */
 function dayRec(d) { return S.days[d] || (S.days[d] = mkDay(d)); }
+function dailyTemplates(d) {
+  const eligible = S.templates.filter(t => t.days.includes(dow(d)));
+  const seed = diffDays('1970-01-01', d);
+  return D.PHASES.flatMap(({ id }, i) => {
+    const group = eligible.filter(t => t.phase === id), pool = group.filter(t => t.pool);
+    const start = (seed + i * 7) % (pool.length || 1);
+    const pick = pool.slice(start).concat(pool.slice(0, start)).slice(0, 1 + ((seed + i) & 1));
+    return [...pick, ...group.filter(t => !t.pool)];
+  });
+}
+function reroll(id) {
+  const day = today(), q = findQ(id);
+  if (day.rerolled || !q || !q.core || q.done || q.deferred) return false;
+  const options = S.templates.filter(t => t.pool && t.phase === q.phase && t.days.includes(dow(day.d)) && !day.quests.some(x => x.core === t.id));
+  if (!options.length) return false;
+  const t = options[Math.abs(diffDays('1970-01-01', day.d)) % options.length];
+  day.quests[day.quests.indexOf(q)] = normQuest({ ...t, id: uid(), core: t.id });
+  day.rerolled = true; save(); return true;
+}
+function editPool(id, phase, title, shrink) {
+  const existing = S.templates.find(t => t.pool && t.id === id);
+  if (!title.trim() || !D.PHASES.some(p => p.id === phase)) return false;
+  const fields = { phase, title: title.trim().slice(0, 140), shrink: shrink.trim().slice(0, 140) };
+  if (existing) Object.assign(existing, fields);
+  else S.templates.push({ ...fields, id: 'pool-' + uid(), tier: 'M', pool: true, days: [0, 1, 2, 3, 4, 5, 6] });
+  save(); return true;
+}
 function today() {
   const d = S.lastDay, day = dayRec(d);
   if (!day.made) {
     day.made = true;
     day.cursed = S.hero.cursed;
     D.CLASSES.forEach(c => { day.learn[c.id] = { topic: S.topics[c.id] || '', note: '', done: false, living: S.living, award: null }; });
-    S.templates.filter(t => t.days.includes(dow(d))).forEach(t => day.quests.push(normQuest({ ...t, id: uid(), core: t.id })));
+    dailyTemplates(d).forEach(t => day.quests.push(normQuest({ ...t, id: uid(), core: t.id })));
     S.queue.filter(q => q.due <= d).forEach(q => {
       const { due, ...rest } = q;
       /* a deferred daily returns only if today did not already spawn the same one */
@@ -174,12 +234,15 @@ const counts = (day = today()) => ({
   learn: Object.values(day.learn).filter(l => l.done).length,
   quests: day.quests.filter(q => q.done && !q.shrunk).length,
   shrunk: day.quests.filter(q => q.done && q.shrunk).length,
-  workouts: day.workouts
+  workouts: day.workouts,
+  active: day.activities.some(a => a.kind !== 'sport' || a.minutes >= 20)
 });
 function gate(day = today()) {
   const c = counts(day);
-  if (c.learn || c.workouts || c.shrunk || c.quests >= 2) return { ok: true, msg: '' };
-  return { ok: false, msg: c.quests === 1 ? '1 more quest lights the fire' : 'Do 2 quests, 1 class or 1 workout first' };
+  const work = c.learn || c.workouts || c.active;
+  if (S.hero.cursed && !day.saved) return { ok: !!work && c.quests + c.shrunk >= 2, msg: 'Escape: learn or move, plus 2 quests (shrunk counts).' };
+  if (work || c.shrunk || c.quests >= 2) return { ok: true, msg: '' };
+  return { ok: false, msg: c.quests === 1 ? '1 more quest lights the fire' : 'Do 2 quests, learn or log movement first' };
 }
 function fullClear(day = today()) {
   const core = day.quests.filter(q => q.core);
@@ -227,14 +290,20 @@ function damageBoss(n) {
   S.trophies.push({ id: b.id, name: b.name, sprite: b.sprite, day: S.lastDay });
   const xp = gainXP(R.boss.xp, 'boss'), hp = heal(R.boss.hp);
   S.hero.gold += R.boss.gold;
+  b.bounty = { xp, gold: R.boss.gold, heal: hp };
   return { hit, id: b.id, killed: { name: b.name, sprite: b.sprite, xp, gold: R.boss.gold, hp } };
 }
 /* Shared path for every completed piece of work */
-function award({ xp, dmg, gold, cat, crit = false, roll = Math.random() }) {
-  const x = gainXP(xp * (crit ? 1.5 + roll * 0.5 : 1), cat);
+function award({ xp, dmg, gold, cat, label = cat, crit = false, fixed = false, roll = Math.random() }) {
+  const x = gainXP(xp * (crit && !fixed ? 1.5 + roll * 0.5 : 1), cat);
   S.hero.gold += gold;
   const b = damageBoss(dmg);
-  const a = { xp: x, gold, dmg: b.hit, crit, boss: b.id, disc: '', heal: 0, banked: false };
+  const a = { xp: x, gold, dmg: b.hit, crit, boss: b.id, hitId: uid(), disc: '', heal: 0, banked: false };
+  if (b.hit) {
+    const hits = today().hits;
+    hits.unshift({ id: a.hitId, label: label.slice(0, 60), dmg: b.hit });
+    hits.length = Math.min(12, hits.length);
+  }
   return { a, killed: b.killed };
 }
 function revoke(a, cat) {
@@ -242,7 +311,14 @@ function revoke(a, cat) {
   h.loose = Math.max(0, h.loose - a.xp); h.life = Math.max(0, h.life - a.xp); S.cat[cat] = Math.max(0, S.cat[cat] - a.xp); day.xp = Math.max(0, day.xp - a.xp);
   h.gold = Math.max(0, h.gold - a.gold);
   const b = S.bosses[a.boss];
+  if (b && a.dmg && b.dead === day.d && b.bounty && !b.bounty.banked) {
+    revoke(b.bounty, 'boss');
+    if (!h.hollow) h.hp = Math.max(1, h.hp - b.bounty.heal);
+    S.trophies = S.trophies.filter(t => t.id !== b.id);
+    b.dead = ''; b.bounty = null;
+  }
   if (b && !b.dead) { b.hp = Math.min(b.max, b.hp + a.dmg); day.dmg = Math.max(0, day.dmg - a.dmg); }
+  day.hits = day.hits.filter(x => x.id !== a.hitId);
   if (a.disc === 'step') h.disc = Math.max(0, h.disc - 1);
   if (a.disc === 'full') { h.disc = 2; h.gold = Math.max(0, h.gold - R.discipline.gold); if (!h.hollow) h.hp = Math.max(1, h.hp - a.heal); }
 }
@@ -254,7 +330,7 @@ function completeQuest(id) {
   const q = findQ(id); if (!q || q.done || q.deferred) return null;
   const t = D.TIERS[q.tier], half = q.shrunk || q.overdue ? 0.5 : 1;
   const crit = !q.shrunk && !q.overdue && q.roll < 0.15;
-  const r = award({ xp: t.xp * half, dmg: Math.round(t.dmg * (q.shrunk ? 0.5 : 1)), gold: q.shrunk ? Math.ceil(t.gold / 2) : t.gold, cat: 'quest', crit, roll: (q.roll * 7.3) % 1 });
+  const r = award({ xp: t.xp * half, dmg: Math.round(t.dmg * (q.shrunk ? 0.5 : 1)), gold: q.shrunk ? Math.ceil(t.gold / 2) : t.gold, cat: 'quest', label: q.title, crit, roll: (q.roll * 7.3) % 1 });
   q.done = true; q.award = r.a; done();
   return r;
 }
@@ -307,7 +383,7 @@ function toggleLiving(cid) {
 function completeLearn(cid) {
   const day = today(), l = day.learn[cid], h = S.hero; if (!l || l.done) return null;
   const all = D.CLASSES.every(c => c.id === cid || day.learn[c.id].done);
-  const r = award({ xp: R.learn.xp + (l.living ? R.living.xp : 0), dmg: R.learn.dmg + (l.living ? R.living.dmg : 0), gold: R.learn.gold, cat: 'learn', crit: all });
+  const r = award({ xp: R.learn.xp + (l.living ? R.living.xp : 0), dmg: R.learn.dmg + (l.living ? R.living.dmg : 0), gold: R.learn.gold, cat: 'learn', label: D.CLASSES.find(c => c.id === cid).code, crit: all });
   r.living = l.living; r.all = all;
   if (l.living) {
     if (++h.disc >= 3) { h.disc = 0; h.gold += R.discipline.gold; r.a.heal = heal(R.discipline.hp); r.a.disc = 'full'; r.discipline = true; } else r.a.disc = 'step';
@@ -321,34 +397,146 @@ function undoLearn(cid) {
 
 /* ---------- training ---------- */
 const sessKey = (w, s) => `W${w}-${s}`;
+const split = s => D.SESSIONS.find(x => x.id === s) || D.SESSIONS[3]; // A/B/C saves used the home circuit.
+const targets = (w, e) => {
+  const plan = D.PLAN[w - 1];
+  return e === 'plank' ? [plan.plank] : plan[e] || Array(3).fill(D.EXERCISES[e].target);
+};
 function session(w, s) {
-  const k = sessKey(w, s), p = D.PLAN[w - 1];
-  const sets = e => e === 'plank' ? 1 : p[e].length;
-  const cur = S.sessions[k] || (S.sessions[k] = { sets: {}, done: '', times: 0 });
-  for (const e in D.EXERCISES) if (!cur.sets[e] || cur.sets[e].length !== sets(e)) cur.sets[e] = Array(sets(e)).fill(false);
+  const k = sessKey(w, s);
+  const cur = S.sessions[k] || (S.sessions[k] = { sets: {}, actual: {}, swaps: {}, done: '', times: 0 });
+  for (const e of split(s).order) {
+    const n = targets(w, e).length;
+    if (!cur.sets[e] || cur.sets[e].length !== n) cur.sets[e] = Array(n).fill(false);
+    if (!cur.actual[e] || cur.actual[e].length !== n) cur.actual[e] = Array.from({ length: n }, () => ({ lb: null, reps: null }));
+  }
   return cur;
+}
+function swap(w, s, e, name) {
+  const x = session(w, s);
+  if (x.done || !name.trim() || !x.sets[e]) return false;
+  name = name.trim().slice(0, 60);
+  if (name !== (x.swaps[e] || D.EXERCISES[e].name)) {
+    x.swaps[e] = name;
+    x.sets[e].fill(false); delete x.actual[e];
+    session(w, s); save();
+  }
+  return true;
+}
+function setActual(w, s, e, i, field, value) {
+  const x = session(w, s);
+  if (x.done || !x.actual[e]?.[i] || !['lb', 'reps'].includes(field)) return false;
+  if (value !== '' && !(field === 'lb' ? +value >= 0 && +value <= 5000 : Number.isInteger(+value) && +value > 0 && +value <= 9999)) return false;
+  x.actual[e][i][field] = value === '' ? null : +value; save(); return true;
+}
+function liftStats({ name, sets }) {
+  let max = 0, volume = 0;
+  if (!/plank/i.test(name)) for (const { lb, reps } of sets) {
+    if (!lb || !reps) continue;
+    max = Math.max(max, Math.round(lb * (reps === 1 ? 1 : 1 + reps / 30) * 10) / 10);
+    volume += lb * reps;
+  }
+  return { max, volume: Math.round(volume * 10) / 10 };
+}
+function liftHistory() {
+  const history = new Map();
+  for (const w of S.workoutLog) for (const l of w.lifts) {
+    const old = history.get(l.name), stats = liftStats(l);
+    history.set(l.name, { last: l.sets, max: Math.max(old?.max || 0, stats.max), volume: Math.max(old?.volume || 0, stats.volume) });
+  }
+  return history;
 }
 function toggleSet(w, s, e, i) { const x = session(w, s); if (x.done) return null; x.sets[e][i] = !x.sets[e][i]; done(); return x.sets[e][i]; }
 function toggleExercise(w, s, e) { const x = session(w, s); if (x.done) return null; const to = !x.sets[e].every(Boolean); x.sets[e] = x.sets[e].map(() => to); done(); return to; }
 const sessionReady = (w, s) => Object.values(session(w, s).sets).every(a => a.every(Boolean));
 function finishSession(w, s) {
   const x = session(w, s); if (x.done || !sessionReady(w, s)) return null;
-  const r = award({ xp: R.workout.xp, dmg: R.workout.dmg, gold: R.workout.gold, cat: 'train', crit: true });
+  const history = liftHistory(), lifts = [];
+  for (const e of split(s).order) {
+    const name = x.swaps[e] || D.EXERCISES[e].name, sets = x.actual[e];
+    if (sets.some(set => set.lb !== null && !set.reps)) return null;
+    const old = history.get(name), { max, volume } = liftStats({ name, sets });
+    lifts.push({ name, sets, pr: !!old?.max && (max > old.max || volume > old.volume) });
+  }
+  const r = award({ ...R.workout, cat: 'train', label: split(s).name, crit: true, fixed: true });
   x.done = S.lastDay; x.times++; today().workouts++;
-  S.workoutLog.push({ d: S.lastDay, k: sessKey(w, s), xp: r.a.xp }); done(); return r;
+  S.workoutLog.push({ d: S.lastDay, k: sessKey(w, s), xp: r.a.xp, lifts });
+  r.records = lifts.filter(l => l.pr).map(l => l.name);
+  r.combo = hybrid(); done(); return r;
 }
-function repeatSession(w, s) { const x = session(w, s); if (!x.done || x.done === S.lastDay) return false; x.done = ''; for (const e in x.sets) x.sets[e] = x.sets[e].map(() => false); done(); return true; }
+function repeatSession(w, s) { const x = session(w, s); if (!x.done || x.done === S.lastDay) return false; x.done = ''; x.actual = {}; for (const e in x.sets) x.sets[e].fill(false); done(); return true; }
 const bestPR = k => S.prs.filter(p => p.k === k).reduce((m, p) => Math.max(m, p.r), D.BASELINE[k]);
 function logPR(k, reps) {
   reps = Math.floor(Number(reps)); if (!(reps > 0 && reps < 1000)) return null;
-  const old = bestPR(k), isPR = reps > old, r = isPR ? award({ xp: R.pr.xp, dmg: R.pr.dmg, gold: R.pr.gold, cat: 'train' }) : { a: null, killed: null };
+  const old = bestPR(k), isPR = reps > old, r = isPR ? award({ ...R.pr, cat: 'train', label: D.EXERCISES[k].name + ' PR' }) : { a: null, killed: null };
   S.prs.push({ d: S.lastDay, k, r: reps, pr: isPR, award: r.a }); done();
   return { ...r, isPR, old };
 }
 function undoPR() {
-  const p = S.prs[S.prs.length - 1]; if (!p) return false;
-  if (p.award && !p.award.banked && p.d === S.lastDay) revoke(p.award, 'train');
+  const p = S.prs[S.prs.length - 1]; if (!p || p.d !== S.lastDay || p.award?.banked) return false;
+  if (p.award) revoke(p.award, 'train');
   S.prs.pop(); done(); return true;
+}
+
+/* ---------- hybrid activity ledger ---------- */
+function hybrid() {
+  const day = today();
+  if (day.combo || !day.workouts || !day.activities.length) return null;
+  const r = award({ ...R.combo, cat: 'train', label: 'HYBRID COMBO' });
+  day.combo = r.a; return r;
+}
+const activityGroup = a => a.type === D.ACTIVITIES.run[0] ? 'warmup' : a.kind;
+function activityPay(a, previous) {
+  const group = activityGroup(a);
+  if (previous >= (group === 'warmup' || group === 'sport' ? 2 : 1)) return { xp: group === 'run' ? 10 : 0, dmg: 0, gold: 0 };
+  if (group !== 'sport') return R[group];
+  const xp = Math.min(45, 10 + Math.round(a.minutes / 4 * ({ Light: 0.7, Moderate: 1, Hard: 1.3 })[a.intensity]));
+  return { xp, dmg: Math.min(30, Math.round(xp * 0.75)), gold: Math.min(6, Math.round(xp / 7)) };
+}
+const bingoLabel = a => a.type === 'RUN CLUB' ? 'RUN CLUB' : a.kind === 'climb' && a.type === 'SRC' ? 'SRC CLIMB' : '';
+function logActivity(input) {
+  input = { minutes: 0, ...input };
+  if (!Object.hasOwn(D.ACTIVITIES, input.kind) || !D.ACTIVITIES[input.kind].includes(input.type)) return null;
+  if (input.kind === 'run' && !(input.miles > 0 && input.miles <= 1000)) return null;
+  if (!Number.isInteger(input.minutes) || input.minutes < (input.kind === 'sport' ? 15 : 0) || input.minutes > 1440) return null;
+  if (input.type === 'Custom' && !str(input.label, 60).trim()) return null;
+  const day = today(), a = normActivity({ ...input, id: uid(), tile: -1 });
+  const previous = day.activities.filter(x => activityGroup(x) === activityGroup(a)).length;
+  const r = award({ ...activityPay(a, previous), cat: 'train', label: a.kind === 'climb' ? a.type + ' CLIMB' : a.label || a.type });
+  a.award = r.a;
+  day.activities.push(a);
+  const label = bingoLabel(a);
+  if (input.bingo && label) {
+    const i = S.bingo.tiles.findIndex(t => t.type === 'count' && t.short.trim().toUpperCase() === label && t.count < 9999);
+    if (i >= 0) { a.tile = i; S.bingo.tiles[i].count++; r.bingo = settleBingo(true); }
+  }
+  r.combo = hybrid(); done(); return r;
+}
+function undoActivity(id) {
+  const day = today(), i = day.activities.findIndex(a => a.id === id);
+  if (i < 0 || day.activities[i].award.banked) return false;
+  const [a] = day.activities.splice(i, 1);
+  if (!day.activities.length && day.combo && !day.combo.banked) { revoke(day.combo, 'train'); day.combo = null; }
+  revoke(a.award, 'train');
+  // Promote the first capped entry if an earlier payout slot was freed.
+  const group = day.activities.filter(x => activityGroup(x) === activityGroup(a));
+  group.forEach((x, n) => {
+    const pay = activityPay(x, n);
+    if (x.award.banked || x.award.gold === pay.gold) return;
+    revoke(x.award, 'train');
+    x.award = award({ ...pay, cat: 'train', label: x.label || x.type }).a;
+  });
+  const tile = S.bingo.tiles[a.tile];
+  if (tile && tile.type === 'count' && tile.short.trim().toUpperCase() === bingoLabel(a)) {
+    tile.count = Math.max(0, tile.count - 1);
+    day.linkedRewards = day.linkedRewards.filter(x => {
+      if (x.line ? LINES[x.i].every(tileDone) : tileDone(x.i)) return true;
+      if (x.line) S.bingo.lines = S.bingo.lines.filter(n => n !== x.i);
+      else S.bingo.tiles[x.i].paid = false;
+      revoke(x.award, 'bingo'); return false;
+    });
+  }
+  done(); return true;
 }
 
 /* ---------- bingo ---------- */
@@ -365,10 +553,15 @@ function bingoStats() {
   return { n, lines, tier: lines.length >= 2 || n >= 15 ? 3 : lines.length ? 2 : n >= 5 ? 1 : 0 };
 }
 /* Pays each tile and line exactly once, no matter how often it is toggled */
-function settleBingo() {
+function settleBingo(linked = false) {
   const got = { tiles: [], lines: [], xp: 0, gold: 0 };
-  S.bingo.tiles.forEach((t, i) => { if (!t.paid && tileDone(i)) { t.paid = true; got.tiles.push(i); got.xp += gainXP(R.tile.xp, 'bingo'); got.gold += R.tile.gold; } });
-  bingoStats().lines.forEach(i => { if (!S.bingo.lines.includes(i)) { S.bingo.lines.push(i); got.lines.push(i); got.xp += gainXP(R.line.xp, 'bingo'); got.gold += R.line.gold; } });
+  function pay(i, line) {
+    const reward = line ? R.line : R.tile, xp = gainXP(reward.xp, 'bingo');
+    got[line ? 'lines' : 'tiles'].push(i); got.xp += xp; got.gold += reward.gold;
+    if (linked) today().linkedRewards.push({ i, line, award: { xp, gold: reward.gold } });
+  }
+  S.bingo.tiles.forEach((t, i) => { if (!t.paid && tileDone(i)) { t.paid = true; pay(i, false); } });
+  bingoStats().lines.forEach(i => { if (!S.bingo.lines.includes(i)) { S.bingo.lines.push(i); pay(i, true); } });
   S.hero.gold += got.gold;
   return got;
 }
@@ -382,7 +575,7 @@ function shopState(it) {
   if (it.tint) return S.shop.owned.includes(it.tint) ? { ok: true, owned: true, on: S.shop.tint === it.tint } : { ok: h.gold >= it.cost, why: 'NEED GOLD' };
   if (it.id === 'tonic' && h.hollow) return { ok: false, why: 'HOLLOWED' };
   if (it.id === 'tonic' && h.hp >= 100) return { ok: false, why: 'HP FULL' };
-  if (it.id === 'shield' && shields() >= 4) return { ok: false, why: 'MAX 4' };
+  if (it.id === 'shield' && h.extra >= 2) return { ok: false, why: 'MAX 2 EXTRA' };
   if (it.id === 'ward' && h.wards >= 3) return { ok: false, why: 'MAX 3' };
   return { ok: h.gold >= it.cost, why: 'NEED GOLD' };
 }
@@ -412,6 +605,10 @@ function lockAwards(day) {
   day.quests.forEach(q => { if (q.award) q.award.banked = true; });
   Object.values(day.learn).forEach(l => { if (l.award) l.award.banked = true; });
   S.prs.forEach(p => { if (p.award) p.award.banked = true; });
+  day.activities.forEach(a => { a.award.banked = true; });
+  if (day.combo) day.combo.banked = true;
+  day.linkedRewards = [];
+  Object.values(S.bosses).forEach(b => { if (b.bounty) b.bounty.banked = true; });
 }
 function multToday(streak) { return S.hero.multBreak === S.lastDay ? 1 : multFor(streak); }
 function previewSave() { const st = S.hero.streak + (today().saved ? 0 : 1); return { streak: st, mult: multToday(st), loose: S.hero.loose }; }
@@ -444,7 +641,7 @@ function lightCampfire() {
 }
 function tomorrowFirst() {
   const t = addDays(S.lastDay, 1), order = D.PHASES.map(p => p.id);
-  const list = [...S.queue.filter(x => x.due <= t), ...S.templates.filter(x => x.days.includes(dow(t)))].sort((x, y) => order.indexOf(x.phase) - order.indexOf(y.phase));
+  const list = [...dailyTemplates(t), ...S.queue.filter(x => x.due <= t)].sort((x, y) => order.indexOf(x.phase) - order.indexOf(y.phase));
   return list.length ? list[0].title : 'Open the camp and add one quest';
 }
 
@@ -470,7 +667,10 @@ function settle(target) {
         const ev = { type: 'miss', d, streak: h.streak, soul: null, shattered: null };
         h.streak = 0;
         if (h.soul) { ev.shattered = h.soul.xp; h.soul = null; }
-        else if (h.missRun === 1) { const lost = Math.round(h.loose * PEN.soulDrop); h.loose -= lost; h.soul = { xp: lost, from: d }; ev.soul = lost; }
+        else if (h.missRun === 1) {
+          const lost = Math.round(h.loose * PEN.soulDrop);
+          if (lost > 0) { h.loose -= lost; h.soul = { xp: lost, from: d }; ev.soul = lost; }
+        }
         h.cursed = true;
         if (h.hollow) h.hollow.trial = 0;
         const r = hurt(PEN.missHp); ev.hp = r.dmg; events.push(ev);
@@ -486,7 +686,7 @@ function settle(target) {
     }
     /* unfinished one-off quests carry over at half XP; dailies respawn on their own */
     if (day.made) day.quests.filter(q => !q.core && !q.done && !q.deferred).forEach(q => S.queue.push({ ...normQuest(q), overdue: true, due: next }));
-    if (dow(next) === 1) h.free = 2;
+    if (dow(next) === 1) h.free = Math.min(2, 4 - h.extra);
     S.lastDay = next;
   }
   if (events.length || !dayRec(target).made) save();
@@ -521,7 +721,7 @@ function importJSON(text) {
   S = normalize(st, gameDay());
   /* restoring an older backup must not punish the days it knows nothing about */
   const now = gameDay();
-  if (S.lastDay < now) { if (mondayOf(S.lastDay) !== mondayOf(now)) S.hero.free = 2; S.lastDay = now; }
+  if (S.lastDay < now) { if (mondayOf(S.lastDay) !== mondayOf(now)) S.hero.free = Math.min(2, 4 - S.hero.extra); S.lastDay = now; }
   save(); return { ok: true };
 }
 function reset() { S = fresh(gameDay()); save(); }
@@ -532,7 +732,8 @@ window.QuestEngine = {
   gameDay, addDays, diffDays, dow, mondayOf, need, rank, multFor, multToday, hardcore, isRest, inQuarter, shields, weekOf, bossAt, scheduled,
   today, counts, gate, fullClear, previewSave, tomorrowFirst, lightCampfire, settle, checkArmed, quarterStats, claimQuarter,
   completeQuest, undoQuest, shrinkQuest, deferQuest, deleteQuest, addQuest, setLearnText, toggleLiving, completeLearn, undoLearn,
-  session, toggleSet, toggleExercise, sessionReady, finishSession, repeatSession, bestPR, logPR, undoPR,
+  session, targets, swap, setActual, liftHistory, toggleSet, toggleExercise, sessionReady, finishSession, repeatSession, bestPR, logPR, undoPR,
+  logActivity, undoActivity, bingoLabel, editPool, reroll,
   LINES, tileDone, bingoStats, settleBingo, editTile, focusIds, toggleFocus, shopState, buy, timerLeft, startTimer, pauseTimer, dropTimer, finishTimer,
   restoreQuests() { const have = new Set(S.templates.map(t => t.id)); D.QUESTS.forEach(q => { if (!have.has(q.id)) S.templates.push({ ...q, days: q.days.slice() }); }); save(); }
 };
@@ -599,7 +800,7 @@ function nextBanner() {
   bannerBusy = true;
   el.style.setProperty('--c', b.color);
   el.innerHTML = `<div><div class="line"></div>${img(b.icon, 64)}<h2>${esc(b.title)}</h2><p>${esc(b.sub || '')}</p><div class="line" style="margin-top:12px"></div></div>`;
-  el.className = 'show';
+  el.className = 'show' + (['curse', 'damage', 'shield'].includes(b.sound) || /HOLLOWED|SHIELD BROKEN/.test(b.title) ? ' alarm' : '');
   if (b.sound) sfx(b.sound);
   buzz(b.bz || 40);
   let over = false;
@@ -613,6 +814,15 @@ function toast(html, { bad = false, ms = 3200, keep = false } = {}) {
 }
 function nope(el, msg) { sfx('error'); buzz(30); if (el) { el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge'); } if (msg) toast(esc(msg), { bad: true }); }
 
+let hitTimer;
+function attackBanner(b, dmg) {
+  const el = $('#attack');
+  el.dataset.boss = b.id; el.dataset.hp = b.hp;
+  el.innerHTML = `<span>${img('boss_' + b.sprite, 48)}<i></i></span><div class="grow"><h3>-${dmg} DMG</h3>${esc(b.name)}: ${b.hp} / ${b.max} HP</div>`;
+  el.hidden = false;
+  clearTimeout(hitTimer);
+  hitTimer = setTimeout(() => { el.hidden = true; }, 3500);
+}
 /* One feedback path for every kind of finished work */
 function reward(r, at, sound = 'chime') {
   if (!r || !r.a) return;
@@ -622,12 +832,20 @@ function reward(r, at, sound = 'chime') {
   burst(at, a.crit ? SPARK : SOUL, a.crit ? 34 : 14, a.crit ? 150 : 80);
   sfx(a.crit ? 'crit' : sound); buzz(a.crit ? [30, 40, 60] : 18);
   if (a.crit) { shake(); win(); }
-  if (a.dmg) {
+  const dmg = a.dmg + (r.combo?.a.dmg || 0);
+  if (dmg) {
+    attackBanner(S().bosses[a.boss], dmg);
     const c = $('#boss-slot canvas'), seen = c && UI.tab === 'camp' && c.getBoundingClientRect().bottom > 120;
-    setTimeout(() => { if (!r.killed) { actor.hit(); if (!a.crit) sfx('hit'); } if (seen) float(centre(c), `-${a.dmg}`, 'red'); }, 260);
+    sfx('hit');
+    if (!r.killed && !r.combo?.killed) actor.hit();
+    if (seen) float(centre(c), `-${dmg}`, 'red');
   }
-  if (r.killed) {
-    const k = r.killed;
+  if (r.combo) {
+    burst(centre(), [...SOUL, ...SPARK], 46, 180);
+    banner('HYBRID COMBO!', `+${r.combo.a.xp} XP, +20 DMG, +5 G`, { icon: 'flame', sound: 'crit' });
+  }
+  const k = r.killed || r.combo?.killed;
+  if (k) {
     actor.shatter(); shake();
     setTimeout(() => { burst(centre($('#boss-slot canvas')), SPARK, 40, 170); win(3); }, 300);
     banner('BOSS SLAIN!', `${k.name}: +${k.xp} XP, +${k.gold} gold${k.hp ? `, +${k.hp} HP` : ''}`, { icon: 'boss_' + k.sprite, sound: 'bossDown', buzz: [60, 50, 120] });
@@ -636,8 +854,8 @@ function reward(r, at, sound = 'chime') {
 function bingoReward(g, at) {
   if (!g || !g.tiles.length && !g.lines.length) return;
   burst(at || centre(), SPARK, 34, 150); win(2);
-  if (g.lines.length) banner(g.lines.length > 1 ? 'DOUBLE LINE!' : 'BINGO LINE!', `+${g.xp} XP, +${g.gold} gold`, { icon: 'trophy', sound: 'bingo', buzz: [40, 40, 90] });
-  else banner('TILE CLEARED!', `+${g.xp} XP, +${g.gold} gold`, { icon: 'star', sound: 'bingo' });
+  if (g.lines.length) return banner(g.lines.length > 1 ? 'DOUBLE LINE!' : 'BINGO LINE!', `+${g.xp} XP, +${g.gold} gold`, { icon: 'trophy', sound: 'bingo', buzz: [40, 40, 90] });
+  return banner('TILE CLEARED!', `+${g.xp} XP, +${g.gold} gold`, { icon: 'star', sound: 'bingo' });
 }
 function pain(at, hp, xp, sound = 'damage') {
   if (hp) float(at, `-${hp} HP`, 'red'); if (xp) float({ x: at.x, y: at.y + 24 }, `-${xp} XP`, 'amber', 180);
@@ -684,7 +902,7 @@ function keepFocus(root, fn) {
 }
 
 /* ---------- HUD ---------- */
-const avatar = document.createElement('canvas'); avatar.width = avatar.height = 24;
+const avatar = document.createElement('canvas'); avatar.width = avatar.height = 36;
 function hearts(h) {
   let s = '';
   for (let i = 0; i < 5; i++) { const v = h.hp - i * 20; s += img(v > 10 ? (h.cursed ? 'heartCursed' : 'heart') : v > 0 ? (h.cursed ? 'heartCursedHalf' : 'heartHalf') : 'heartEmpty', 16); }
@@ -705,6 +923,12 @@ function renderHud() {
     <div class="hud-3"><span class="hearts" role="img" aria-label="${h.hp} of 100 HP">${hearts(h)}<b>${h.hp}/100</b></span><span class="shields" role="img" aria-label="${plural(sh, 'defer shield')}">${shields}</span><span class="stat ${h.streak > 2 ? 'amber' : ''}" aria-label="${h.streak} day streak">${img(h.cursed ? 'flame_cursed' : S().shop.tint === 'amber' ? 'flame' : 'flame_' + S().shop.tint, 16)}${h.streak}</span></div>
   </div></div><div class="strip">${mode}<span>${h.wards ? `<span class="gold">WARD x${h.wards}</span> ` : ''}${H().multBreak === S().lastDay ? '<span class="red">BROKEN 1.0x</span>' : `${fmtX(p.mult)} FLAME`}</span></div>`;
   $('#avatar-slot').append(avatar);
+  updateDusk();
+}
+function updateDusk() {
+  const now = new Date(), [hh, mm] = S().settings.bedtime.split(':').map(Number);
+  const minutes = (h, m) => (h < 4 ? h + 24 : h) * 60 + m;
+  $('#dusk').hidden = E.today().saved || minutes(now.getHours(), now.getMinutes()) < minutes(hh, mm) - 45;
 }
 function renderNav() {
   const dot = { camp: !E.today().saved && E.gate().ok };
@@ -712,6 +936,8 @@ function renderNav() {
 }
 const RENDER = {};
 function render(all) {
+  const attack = $('#attack'), boss = E.bossAt();
+  if (attack.dataset.boss !== boss.id || +attack.dataset.hp !== boss.hp) attack.hidden = true;
   renderHud(); renderNav();
   const el = $('#tab-' + UI.tab), main = $('#main'), y = main.scrollTop;
   keepFocus(el, () => { el.innerHTML = RENDER[UI.tab](); mount(el); });
@@ -727,7 +953,6 @@ function mount(el) {
   const s = $('#scene-slot', el), b = $('#boss-slot', el);
   if (s) { s.prepend(campCanvas); X.Diorama.attach(campCanvas); }
   if (b) b.prepend(bossCanvas);
-  if (UI.tab === 'train') { const c = $('.cards', el); if (c) c.scrollLeft = UI.card * (c.firstElementChild.offsetWidth + 15); }
 }
 function syncScene() {
   const h = view(), b = UI.fakeBoss || E.bossAt();
@@ -740,7 +965,11 @@ const xpOf = n => Math.round(n * (H().cursed ? D.PENALTY.curse : 1));
 function bossHtml() {
   const b = UI.fakeBoss || E.bossAt(), left = E.diffDays(S().lastDay, b.end), hard = E.hardcore();
   const when = b.dead ? 'Slain. Trophy on the Stats shelf.' : !hard ? b.taunt : left <= 0 ? 'Strikes tonight: -15 HP, -50 XP' : `Strikes ${nice(b.end)} night`;
-  return `<div class="boss"><span id="boss-slot"></span><div class="grow"><div class="nm">${esc(b.name)}</div><div class="hpbar" role="img" aria-label="Boss HP ${b.hp} of ${b.max}"><i style="width:calc((100% - 6px)*${(b.hp / b.max).toFixed(3)})"></i><span>${b.dead ? 'DEFEATED' : `${b.hp} / ${b.max}`}</span></div><div class="small ${hard && !b.dead && left <= 1 ? 'red' : 'muted'}">${esc(when)}</div></div></div>`;
+  const day = E.today();
+  return `<div class="boss"><span id="boss-slot"></span><div class="grow"><div class="nm">${esc(b.name)}</div><div class="hpbar" role="img" aria-label="Boss HP ${b.hp} of ${b.max}"><i style="width:calc((100% - 6px)*${(b.hp / b.max).toFixed(3)})"></i><span>${b.dead ? 'DEFEATED' : `${b.hp} / ${b.max}`}</span></div><div class="small ${hard && !b.dead && left <= 1 ? 'red' : 'muted'}">${esc(when)}</div></div>
+    <div class="boss-log small"><p>Every quest, class, workout &amp; activity strikes the boss.</p>
+    <button class="text-btn cyan" data-act="hits" aria-expanded="${!!UI.hits}">TODAY / ${day.dmg} DMG ${UI.hits ? '-' : '+'}</button>
+    ${UI.hits ? `<ul class="rows">${day.hits.map(x => `<li><span>${esc(x.label)}</span><b class="red">-${x.dmg}</b></li>`).join('') || '<li>No recent hits.</li>'}</ul>` : ''}</div></div>`;
 }
 function pillsHtml() {
   const q = D.QUARTER, items = [[q.start, 'START'], [q.finalsStart, 'FINALS'], [q.end, 'END']], next = items.findIndex(([d]) => d >= S().lastDay);
@@ -749,8 +978,11 @@ function pillsHtml() {
 function alertsHtml() {
   const h = H(), day = E.today(), out = [], box = (cls, ic, t, p, extra = '') => out.push(`<div class="panel alert ${cls}">${img(ic, 40)}<div class="grow"><h3>${t}</h3><p>${p}</p>${extra}</div></div>`);
   if (h.hollow) box('hollow', 'skull', 'REDEMPTION TRIAL', `Save ${2 - h.hollow.trial} more ${h.hollow.trial ? 'day' : 'days in a row'} to relight the fire and return to 60 HP.`);
-  if (h.soul && !day.saved) box('curse', 'soul', `DROPPED SOUL: ${h.soul.xp} XP`, `Save today to reclaim ${Math.round(h.soul.xp * D.PENALTY.soulReclaim)} XP${h.cursed ? ' and lift the Curse' : ''}. Miss today and it shatters.`);
-  else if (h.cursed && !h.hollow) box('curse', 'heartCursed', 'CURSED', 'XP gain is 0.75x until you save a day.');
+  if (h.cursed && !day.saved) {
+    const c = E.counts(), n = Math.min(2, c.quests + c.shrunk);
+    box('curse alarm', 'boss_centipede', 'ESCAPE CHECKLIST', `0.75x XP until you escape.${h.soul ? ` Dropped Soul: ${h.soul.xp} XP. Reclaim ${Math.round(h.soul.xp * D.PENALTY.soulReclaim)} today or lose it on a miss.` : ''}`,
+      `<ol><li>${c.learn || c.workouts || c.active ? 'Done' : 'Open'} / Learn or train (sport: 20+ min)</li><li>${n}/2 quests, even shrunk</li><li>Light the campfire today</li></ol>`);
+  }
   if (E.isRest(S().lastDay)) box('rest', 'tent', `${D.QUARTER.restDays[S().lastDay]}: REST SHRINE`, 'No penalty if you skip today. Saving still counts.');
   if (S().lastDay >= D.QUARTER.end && !S().flags.quarter) box('chest', 'chest', 'QUARTER CLEAR', 'Your Grand Chest is ready.', '<button class="btn primary block" style="margin-top:10px" data-act="quarter">OPEN IT</button>');
   return out.join('');
@@ -760,7 +992,7 @@ function questHtml(q) {
   if (q.done) return `<div class="quest fin ok">${img('star', 16)}<span class="t">${esc(q.shrunk && q.shrink ? q.shrink : q.title)}</span><span class="xp">+${q.award ? q.award.xp : 0}</span>${q.award && !q.award.banked ? `<button class="btn" data-act="q-undo" data-id="${q.id}" aria-label="Undo ${esc(q.title)}">UNDO</button>` : ''}</div>`;
   if (q.deferred) return `<div class="quest fin">${img('shield', 16)}<span class="t">${esc(q.title)}</span><span class="muted small">Tomorrow</span></div>`;
   return `<div class="quest panel ${q.shrunk ? 'shrunk' : ''}"><div class="t">${esc(q.shrunk ? q.shrink || q.title + ' (15 min)' : q.title)}</div>
-    <div class="meta"><span class="cyan">+${xp} XP</span> &nbsp; <span class="red">${dmg} DMG</span>${q.shrunk ? ' &nbsp; <span class="green">SHRUNK</span>' : ''}${q.overdue ? ' &nbsp; <span class="amber">CARRIED OVER</span>' : ''}</div>
+    <div class="meta"><span class="cyan">+${xp} XP</span> &nbsp; <span class="red">${dmg} DMG</span>${q.shrunk ? ' &nbsp; <span class="green">SHRUNK</span>' : ''}${q.overdue ? ' &nbsp; <span class="amber">CARRIED OVER</span>' : ''}${q.core && !E.today().rerolled ? `<button class="text-btn muted" data-act="reroll" data-id="${q.id}">REROLL</button>` : ''}</div>
     <div class="acts"><button class="btn good" data-act="q-done" data-id="${q.id}">DONE</button><button class="btn" data-act="q-shrink" data-id="${q.id}">${q.shrunk ? 'FULL' : 'SHRINK'}</button><button class="btn" data-act="q-defer" data-id="${q.id}">${img(E.shields() ? 'shield' : 'shieldBroken', 16)}DEFER</button><button class="btn sq" data-act="q-del" data-id="${q.id}" aria-label="Delete ${esc(q.title)}">X</button></div></div>`;
 }
 function phaseNow() { const h = new Date().getHours(); if (h < 4) return 'evening'; return D.PHASES.filter(p => h >= p.from).pop().id; }
@@ -802,14 +1034,15 @@ function timerHtml() {
 function saveHtml() {
   const day = E.today(), h = H(), g = E.gate(), p = E.previewSave();
   let label, sub, cls = '';
-  if (!day.saved) { label = 'LIGHT CAMPFIRE<small>'; sub = g.ok ? `SAVE DAY: ${h.loose} XP x ${fmtX(p.mult)}` : E.counts().quests ? 'ONE MORE QUEST' : '2 QUESTS, CLASS OR WORKOUT'; cls = g.ok ? 'ready' : ''; }
+  if (!day.saved) { label = 'LIGHT CAMPFIRE<small>'; sub = g.ok ? `SAVE DAY: ${h.loose} XP x ${fmtX(p.mult)}` : h.cursed ? 'FINISH ESCAPE CHECKLIST' : E.counts().quests ? 'ONE MORE QUEST' : '2 QUESTS, LEARN OR MOVE'; cls = g.ok ? 'ready' : ''; }
   else if (h.loose) { label = 'STOKE THE FIRE<small>'; sub = `BANK ${h.loose} MORE XP`; cls = 'ready'; }
   else { label = 'DAY SAVED<small>'; sub = 'You can stop here. See the recap.'; }
   return `<div class="savebar"><button class="btn block fire ${day.saved && !h.loose ? 'good' : 'primary'} ${cls}" id="btn-save" data-act="save"${!day.saved && !g.ok ? ' aria-disabled="true"' : ''}>${img('camp', 32)}<span>${label}${sub}</small></span></button></div>`;
 }
 RENDER.camp = () => {
   const day = E.today(), now = phaseNow(), w = E.weekOf();
-  return `<div class="camp-top"><div class="scene" id="scene-slot"><span class="tag">${nice(S().lastDay)}</span><span class="tag r">${w === 0 ? 'TRAINING CAMP' : w === 11 ? 'FINALS' : w === 12 ? 'OFF-SEASON' : 'WEEK ' + w}</span></div>${bossHtml()}${pillsHtml()}</div>${alertsHtml()}
+  return `<div class="camp-top"><div class="scene ${H().cursed ? 'cursed-sky' : ''}" id="scene-slot"><span class="tag">${nice(S().lastDay)}</span><span class="tag r">${w === 0 ? 'TRAINING CAMP' : w === 11 ? 'FINALS' : w === 12 ? 'OFF-SEASON' : 'WEEK ' + w}</span></div>${bossHtml()}${pillsHtml()}</div>${alertsHtml()}
+    <button class="btn block" data-act="activity">+ LOG ACTIVITY</button>
     <div class="section"><h2>${img('star', 24)}DAILY QUESTS<span class="end">${day.quests.filter(q => q.done).length}/${day.quests.length}</span></h2>
     ${D.PHASES.map(p => {
       const qs = day.quests.filter(q => q.phase === p.id), shut = UI.shut[p.id];
@@ -824,23 +1057,91 @@ function restHtml() {
   if (UI.rest) return `<div class="panel rest-on form"><div class="timer"><span id="r-glass">${img('hourglass', 48)}</span><div class="grow"><h3 class="amber">REST</h3><div class="clock" id="r-clock" role="timer">${mmss(restLeft())}</div></div><button class="btn" data-act="r-stop">SKIP</button></div><div class="meter"><i id="r-bar" style="width:0"></i></div></div>`;
   return `<div class="panel form"><h3>REST TIMER</h3><div class="seg">${[60, 75, 90].map(s => `<button class="btn" data-act="r-start" data-v="${s}">${s} SEC</button>`).join('')}</div></div>`;
 }
+function splitCard(s, w) {
+  const p = D.PLAN[w - 1], history = E.liftHistory();
+  const legacy = ['A', 'B', 'C'].filter(k => Object.values(S().sessions[`W${w}-${k}`]?.sets || {}).some(a => a.some(Boolean)));
+  const id = s.id === 'H' && legacy.includes(UI.legacy) ? UI.legacy : s.id;
+  const x = E.session(w, id), ready = E.sessionReady(w, id);
+  const texts = { push: `${p.pushText} / goal 30`, pull: `${p.pullText} / goal 10 strict`, ohp: `15 lb, 3 x ${p.ohp[0]}`, plank: p.plank + ' seconds' };
+  return `<article class="panel form"><div class="row">${img(x.done ? 'trophy' : 'dumbbell', 32)}<div class="grow"><h3 class="${x.done ? 'green' : 'amber'}">${s.name}</h3><p>${s.focus} / ${s.id === 'H' ? '20' : '40-50'} min</p></div></div>
+    <p class="fit cyan">FIT: ${s.note}</p>
+    ${s.id === 'H' && legacy.length ? `<div class="seg">${['H', ...legacy].map(k => `<button class="btn ${id === k ? 'on' : ''}" data-act="legacy" data-v="${k}">${k === 'H' ? 'HOME' : 'OLD ' + k}</button>`).join('')}</div>` : ''}
+    <button class="btn" data-act="activity" data-v="warmup">+ Warmup/Cooldown Run</button>
+    <p class="small muted">Tap a lift to log sets. Ghosts show your last session. Aim for +1 rep or +5 lb with clean form.</p>
+    ${s.order.map(e => {
+      const ex = D.EXERCISES[e], name = x.swaps[e] || ex.name, prev = history.get(name), rows = E.targets(w, e);
+      const all = x.sets[e].every(Boolean), open = UI.exercise === e, attrs = `data-s="${id}" data-e="${e}"`;
+      const units = /plank/i.test(name) ? 'sec' : 'reps';
+      return `<div class="ex well"><div class="row">
+        <button class="lift-name grow" data-act="expand" ${attrs} aria-expanded="${open}"><span class="head">${open ? '-' : '+'} ${esc(name)}</span><br>${texts[e] || (units === 'sec' ? '3 timed holds' : `3 x ${ex.target}`)} <span class="cyan">${x.sets[e].filter(Boolean).length}/${rows.length}</span></button>
+        ${x.done ? '' : `<button class="btn" data-act="swap" ${attrs}>SWAP</button>`}
+        <button class="check" data-act="ex" ${attrs} aria-pressed="${all}" aria-label="${esc(name)} complete"${x.done ? ' disabled' : ''}><i></i></button></div>
+        ${open ? `<p class="small muted">Set / lb x ${units}${prev?.max ? ` / best ${prev.max} lb e1RM` : ''}</p>${rows.map((r, i) => {
+          const field = (k, ghost) => `<input class="in" id="actual-${id}-${e}-${i}-${k}" data-in="actual" ${attrs} data-i="${i}" data-f="${k}" aria-label="Set ${i + 1} ${k === 'lb' ? k : units}" type="number" inputmode="${k === 'lb' ? 'decimal' : 'numeric'}" min="${k === 'lb' ? 0 : 1}" max="${k === 'lb' ? 5000 : 9999}" step="${k === 'lb' ? 'any' : 1}" value="${x.actual[e][i][k] ?? ''}" placeholder="${prev?.last[i]?.[k] ?? ghost}" ${x.done ? 'disabled' : ''}>`;
+          return `<div class="set-row"><span>${i + 1}</span>${field('lb', e === 'ohp' ? 15 : 'lb')} x ${field('reps', ex.target ? units : setLabel(e, r))}<button class="check" data-act="set" ${attrs} data-i="${i}" aria-pressed="${x.sets[e][i]}" aria-label="Set ${i + 1} complete"${x.done ? ' disabled' : ''}><i></i></button></div>`;
+        }).join('')}` : ''}</div>`;
+    }).join('')}
+    ${x.done ? `<button class="btn block" data-act="repeat" data-s="${id}">${x.done === S().lastDay ? 'DONE TODAY' : 'RUN IT AGAIN'}</button>` : `<button class="btn block big ${ready ? 'primary' : ''}" data-act="finish" data-s="${id}" aria-disabled="${!ready}">FINISH SESSION</button><p class="small amber">Guaranteed CRIT / +${xpOf(55)} XP / 50 DMG / 12 G</p>`}</article>`;
+}
+function swapModal(s, e) {
+  const ex = D.EXERCISES[e], x = E.session(trainWeek(), s);
+  const m = openModal({ title: 'SWAP LIFT', icon: 'dumbbell', render: () => `<p>${esc(x.swaps[e] || ex.name)} / Changing lifts clears this exercise's sets.</p>
+    ${[ex.name, ...ex.swaps].map(name => `<button class="btn" data-act="pick-swap" data-v="${esc(name)}">${esc(name)}</button>`).join('')}
+    <label class="f">CUSTOM EXERCISE<input class="in" id="swap-name" maxlength="60"></label><button class="btn good" data-act="pick-swap">USE CUSTOM</button>` });
+  m.pick = name => { if (!E.swap(trainWeek(), s, e, name)) return nope($('#swap-name'), 'Enter a lift name.'); m.close(); render(); };
+}
+const activityButtons = () => `<div class="seg">${[['run', 'RUN'], ['climb', 'CLIMB'], ['sport', 'WILDCARD']].map(([k, n]) => `<button class="btn" data-act="activity" data-v="${k}">${n}</button>`).join('')}</div>`;
+function activityRows() {
+  return E.today().activities.slice().reverse().map(a => `<div class="row log well"><div class="grow"><h3>${esc(a.label || a.type)}${a.kind === 'climb' ? ' CLIMB' : ''}</h3>
+    ${[a.miles && a.miles + ' mi', a.minutes && a.minutes + ' min', a.grade, a.kind === 'sport' && a.intensity, a.friends && 'with friends', '+' + a.award.xp + ' XP'].filter(Boolean).map(esc).join(' / ')}
+    <p class="small muted">${esc(a.note)}</p></div>${!a.award.banked ? `<button class="btn" data-act="undo-activity" data-id="${a.id}">UNDO</button>` : ''}</div>`).join('');
+}
+function activityModal(kind) {
+  if (!kind) return openModal({ title: 'LOG ACTIVITY', icon: 'shoe', render: () => activityButtons() + activityRows() });
+  const warm = kind === 'warmup';
+  if (warm) kind = 'run';
+  const names = D.ACTIVITIES[kind], run = kind === 'run', climb = kind === 'climb';
+  const chips = (id, values, selected) => `<div class="chips" id="${id}">${values.map(v => `<button class="btn ${selected === v ? 'on' : ''}" data-act="choice" data-v="${v}" aria-pressed="${selected === v}">${v}</button>`).join('')}</div>`;
+  const toggle = (id, label, on) => `<button id="${id}" class="switch" role="switch" aria-checked="${on}" data-act="toggle"><span class="tog"></span>${label}</button>`;
+  const grades = ['V0','V1','V2','V3','V4','V5','V6','V7','V8','V8+','5.7','5.8','5.9','5.10','5.11','5.12','5.13'];
+  const m = openModal({ title: run ? 'LOG RUN' : climb ? 'LOG CLIMB' : 'WILDCARD', icon: run ? 'shoe' : climb ? 'chalk' : 'star', render: () => `
+    ${!run && !climb ? '<p class="gold">I Still Did Something Today!</p>' : ''}
+    ${chips('activity-type', names, run && !warm ? names[1] : names[0])}
+    ${run ? `<label class="f">MILES<input id="miles" class="in" type="number" inputmode="decimal" step="any" min="0.01" max="1000" placeholder="0.0"></label>
+      <div class="chips">${[0.5, 1, 3.1, 5, 8].map(n => `<button class="btn" data-act="miles" data-v="${n}">${n}</button>`).join('')}</div>` :
+      climb ? `<label class="f">GRADE (OPTIONAL)<select id="grade" class="in"><option value="">Not graded</option>${grades.map(v => `<option>${v}</option>`).join('')}</select></label>` :
+      `<label class="f" hidden id="custom-sport">ACTIVITY NAME<input class="in" maxlength="60"></label>${chips('intensity', ['Light', 'Moderate', 'Hard'], 'Moderate')}`}
+    ${climb ? '' : `<label class="f">MINUTES ${run ? '(OPTIONAL)' : '(15-180+ / 20+ TO SAVE)'}<input id="minutes" class="in" inputmode="numeric" type="number" min="${run ? 0 : 15}" max="1440"></label>`}
+    ${toggle('friends', 'With friends', false)}${toggle('count-bingo', 'Count toward Bingo', true)}
+    <label class="f">NOTE (OPTIONAL)<input id="activity-note" class="in" maxlength="200"></label>
+    <p class="small muted">${run ? '2 paid warmups / day. First full run pays 25 XP, extras 10 XP.' : climb ? 'First climb pays 30 XP each day.' : 'Up to 45 XP each for your first two sports today.'}</p>
+    <button class="btn good big" data-act="log-activity">LOG ACTIVITY</button>` });
+  const type = () => $('#activity-type .on').dataset.v;
+  m.update = () => {
+    $('#count-bingo').hidden = !E.bingoLabel({ kind, type: type() });
+    if (kind === 'sport') $('#custom-sport').hidden = type() !== 'Custom';
+  };
+  m.update();
+  m.submit = el => {
+    const at = centre(el), checked = s => $(s).getAttribute('aria-checked') === 'true';
+    const r = E.logActivity({ kind, type: type(), minutes: Number($('#minutes')?.value || 0), miles: Number($('#miles')?.value || 0), grade: $('#grade')?.value,
+      label: type() === 'Custom' ? $('#custom-sport input').value.trim() : '', intensity: $('#intensity .on')?.dataset.v,
+      friends: checked('#friends'), bingo: checked('#count-bingo'), note: $('#activity-note').value });
+    if (!r) return nope(el, run ? 'Enter positive miles and optional whole minutes.' : 'Enter 15-1440 whole minutes and a name for Custom.');
+    m.close(); render(); reward(r, at); bingoReward(r.bingo, at);
+    if (!r.a.xp) toast('Logged in Stats. Daily reward limit reached.');
+  };
+}
 RENDER.train = () => {
-  const w = trainWeek(), cur = E.weekOf(), p = D.PLAN[w - 1];
-  const texts = { push: p.pushText, pull: p.pullText, ohp: `15 lb, 3 x ${p.ohp[0]}`, plank: p.plank + ' seconds' };
-  const cards = D.SESSIONS.map(s => {
-    const x = E.session(w, s.id), ready = E.sessionReady(w, s.id);
-    return `<article class="panel" aria-label="Session ${s.id}"><div class="row">${img(x.done ? 'trophy' : 'dumbbell', 32)}<div class="grow"><h3 class="${x.done ? 'green' : 'amber'}">SESSION ${s.id}: ${s.name}</h3><p class="small muted">${x.done ? 'Cleared ' + nice(x.done) : esc(s.note)}</p></div></div>
-      ${s.order.map(e => { const all = x.sets[e].every(Boolean), v = e === 'plank' ? [p.plank] : p[e];
-        return `<div class="ex well"><div class="row">${img(D.EXERCISES[e].icon, 24)}<div class="grow"><h3>${D.EXERCISES[e].name}</h3><p class="small muted">${texts[e]}</p></div><button class="check" id="ex-${s.id}-${e}" data-act="ex" data-s="${s.id}" data-e="${e}" aria-pressed="${all}" aria-label="${D.EXERCISES[e].name} complete"${x.done ? ' aria-disabled="true"' : ''}><i></i></button></div>
-        ${v.length > 1 ? `<div class="sets">${v.map((r, i) => `<button class="set" id="set-${s.id}-${e}-${i}" data-act="set" data-s="${s.id}" data-e="${e}" data-i="${i}" aria-pressed="${x.sets[e][i]}" aria-label="Set ${i + 1}: ${setLabel(e, r)}">${setLabel(e, r)}</button>`).join('')}</div>` : ''}</div>`; }).join('')}
-      ${x.done ? `<button class="btn block" data-act="repeat" data-s="${s.id}">${x.done === S().lastDay ? 'DONE TODAY' : 'RUN IT AGAIN'}</button>` : `<button class="btn block big ${ready ? 'primary' : ''}" data-act="finish" data-s="${s.id}"${ready ? '' : ' aria-disabled="true"'}>FINISH SESSION</button><p class="small muted" style="text-align:center">+45 XP guaranteed crit, 40 boss damage</p>`}</article>`;
-  }).join('');
+  const w = trainWeek(), cur = E.weekOf();
   const prs = S().prs.slice(-4).reverse();
-  return `<h2>${img('dumbbell', 24)}10-WEEK PLAN<span class="end">WEEK ${w}</span></h2>
+  return `<div class="section"><h2>${img('shoe', 24)}LOG ACTIVITY<span class="end">${E.today().combo ? 'COMBO!' : 'HYBRID'}</span></h2>${activityButtons()}${activityRows()}</div>
+    <h2>${img('dumbbell', 24)}SRC / HYBRID<span class="end">WEEK ${w}</span></h2>
     <div class="weeks">${D.PLAN.map((_, i) => `<button class="btn ${i + 1 === w ? 'on' : ''}" data-act="week" data-v="${i + 1}" aria-pressed="${i + 1 === w}" aria-label="Week ${i + 1}"><span class="${i + 1 === cur ? 'cur' : ''}">W${i + 1}</span><span class="pip">${D.SESSIONS.map(s => `<i class="${(S().sessions[`W${i + 1}-${s.id}`] || {}).done ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div>
-    ${restHtml()}<div class="cards" tabindex="-1">${cards}</div>
+    <div class="two">${D.SESSIONS.map((s, i) => `<button class="btn ${i === UI.card ? 'on' : ''}" data-act="split" data-v="${i}" aria-pressed="${i === UI.card}">${s.name}</button>`).join('')}</div>
+    ${splitCard(D.SESSIONS[UI.card], w)}${restHtml()}
     <div class="section"><h2>${img('crown', 24)}MAX-REP TEST</h2><div class="panel form"><div class="two">${['push', 'pull'].map(k => `<div class="form"><div><h3>${D.EXERCISES[k].name}</h3><p class="small muted">Best: <span class="gold">${E.bestPR(k)}</span></p></div><input class="in" id="pr-${k}" type="number" inputmode="numeric" min="1" max="999" placeholder="Reps" aria-label="${D.EXERCISES[k].name} reps"><button class="btn primary" data-act="pr" data-v="${k}">LOG</button></div>`).join('')}</div>
-      ${prs.length ? `<ul class="rows">${prs.map((x, i) => `<li><span>${nice(x.d)}: ${D.EXERCISES[x.k].name.toLowerCase()}</span><b class="${x.pr ? 'gold' : ''}">${x.r}${x.pr ? ' PR' : ''}</b>${i ? '' : '<button class="btn" data-act="pr-undo">UNDO</button>'}</li>`).join('')}</ul>` : '<p class="small muted">Baseline is 12 push-ups and 3 pull-ups. A new best pays +120 XP.</p>'}</div></div>`;
+      ${prs.length ? `<ul class="rows">${prs.map((x, i) => `<li><span>${nice(x.d)}: ${D.EXERCISES[x.k].name.toLowerCase()}</span><b class="${x.pr ? 'gold' : ''}">${x.r}${x.pr ? ' PR' : ''}</b>${!i && x.d === S().lastDay && (!x.award || !x.award.banked) ? '<button class="btn" data-act="pr-undo">UNDO</button>' : ''}</li>`).join('')}</ul>` : '<p class="small muted">Baseline is 12 push-ups and 3 pull-ups. A new best pays +120 XP.</p>'}</div></div>`;
 };
 
 /* ---------- BINGO ---------- */
@@ -857,7 +1158,11 @@ RENDER.bingo = () => {
 const itemHtml = i => { const t = S().bingo.tiles[i]; return `<button class="item panel" data-act="tile" data-v="${i}">${img(E.tileDone(i) ? 'trophy' : t.icon, 32)}<span class="grow">${esc(t.title)}</span><span style="font-size:13px" class="head ${E.tileDone(i) ? 'green' : 'muted'}">${tileProg(i)}</span></button>`; };
 function tileModal(i) {
   let edit = false;
-  const m = openModal({ title: i === 12 ? 'FREE SPACE' : 'BINGO TILE', icon: S().bingo.tiles[i].icon, color: '#b07a1e', onClose: () => { const g = E.editTile(i, () => {}); render(); bingoReward(g); }, render: () => {
+  const original = { ...S().bingo.tiles[i] };
+  function restoreText(t) {
+    for (const key of ['short', 'title']) if (!t[key].trim()) t[key] = original[key] || D.BINGO[i][key];
+  }
+  const m = openModal({ title: i === 12 ? 'FREE SPACE' : 'BINGO TILE', icon: S().bingo.tiles[i].icon, color: '#b07a1e', onClose: () => { const g = E.editTile(i, restoreText); render(); bingoReward(g); }, render: () => {
     const t = S().bingo.tiles[i], done = E.tileDone(i), foc = E.focusIds().includes(i);
     const starBtn = `<button class="btn block ${foc ? 'on' : ''}" data-act="focus" data-v="${i}" aria-pressed="${foc}">${img('star', 16)}${foc ? 'FOCUSED THIS WEEK' : 'FOCUS THIS WEEK'}</button>`;
     if (i === 12) return `<p style="font-size:24px">30 Saved Days</p><div class="hpbar"><i style="width:calc((100% - 6px)*${Math.min(1, H().saves / 30)});background:var(--amber)"></i><span>${Math.min(30, H().saves)} / 30</span></div><p class="muted">Fills itself. Each lit campfire adds one.</p>${starBtn}`;
@@ -873,7 +1178,7 @@ function tileModal(i) {
     if (t.type === 'project') body = `<div class="form">${t.subs.map((x, j) => `<div class="row"><button class="check" data-act="sub" data-v="${i}" data-j="${j}" aria-pressed="${x.d}" aria-label="${esc(x.t || 'Step')} done"><i></i></button><input class="in grow" id="sub-${j}" data-in="sub" data-v="${i}" data-j="${j}" maxlength="100" value="${esc(x.t)}" aria-label="Step ${j + 1}"><button class="btn sq" data-act="sub-del" data-v="${i}" data-j="${j}" aria-label="Remove step">X</button></div>`).join('')}${t.subs.length < 20 ? `<button class="btn block" data-act="sub-add" data-v="${i}">+ ADD STEP</button>` : ''}</div>`;
     return `<p style="font-size:25px;line-height:1.05">${esc(t.title)}</p>${done ? '<p class="green head" style="font-size:14px">COMPLETE</p>' : `<p class="muted small">${t.paid ? 'Reward already paid.' : 'Pays +100 XP and +50 gold. A line pays +300 XP and +150 gold.'}</p>`}${body}${starBtn}<button class="btn block" data-act="tile-edit">EDIT TILE</button>`;
   } });
-  m.toggleEdit = () => { edit = !edit; m.refresh(); };
+  m.toggleEdit = () => { if (edit) { restoreText(tile(i)); E.save(); } edit = !edit; m.refresh(); };
 }
 
 /* ---------- STATS ---------- */
@@ -915,11 +1220,31 @@ function notesHtml() {
   const hit = all.filter(x => !q || `${x.c.code} ${x.c.name} ${x.l.topic} ${x.l.note} ${nice(x.d)}`.toLowerCase().includes(q));
   return hit.slice(0, 40).map(x => `<div class="log well">${img(x.c.icon, 24)}<div class="grow"><div class="d" style="color:${x.c.color}">${esc(x.c.code)} <span class="muted">${nice(x.d)}</span></div>${x.l.topic ? `<div>${esc(x.l.topic)}</div>` : ''}${x.l.note ? `<div class="gold">${esc(x.l.note)}</div>` : ''}</div></div>`).join('') + (hit.length > 40 ? `<p class="muted small">Showing 40 of ${hit.length}. Search to narrow it.</p>` : '') || `<p class="muted">${q ? 'No matches.' : 'Fill in "What clicked?" on a class and it lands here.'}</p>`;
 }
+function movementStats() {
+  const weeks = Array.from({ length: 8 }, (_, i) => E.addDays(E.mondayOf(S().lastDay), (i - 7) * 7));
+  const days = Object.values(S().days), entries = days.flatMap(d => d.activities);
+  const miles = weeks.map(w => days.filter(d => E.mondayOf(d.d) === w).flatMap(d => d.activities).reduce((sum, a) => sum + a.miles, 0));
+  const peak = Math.max(1, ...miles);
+  const records = [...E.liftHistory()].filter(([, v]) => v.max);
+  return `<div class="section"><h2>${img('shoe', 24)}WEEKLY MILES</h2><div class="panel form">
+    <div class="miles">${weeks.map((w, i) => `<div><span>${+miles[i].toFixed(2)}</span><i style="height:${Math.round(100 * miles[i] / peak)}px"></i><span>${+w.slice(5, 7)}/${+w.slice(8)}</span></div>`).join('')}</div>
+    <h3 class="cyan">ACTIVITY / ALL TIME</h3><p>${entries.length} logged / ${entries.filter(a => a.friends).length} with friends</p>
+    <p>${entries.filter(a => a.kind === 'climb').length} climbs / ${entries.filter(a => a.kind === 'sport').reduce((n, a) => n + a.minutes, 0)} sport minutes / ${days.filter(d => d.combo).length} combos</p>
+    ${entries.length ? `<details><summary>Recent activity</summary>${days.sort((a, b) => b.d.localeCompare(a.d)).flatMap(d => d.activities.slice().reverse().map(a => `<p class="small">${nice(d.d)} / ${[a.label || a.type, a.grade, a.miles && a.miles + ' mi', a.minutes && a.minutes + ' min', a.friends && 'with friends', a.note].filter(Boolean).map(esc).join(' / ')}</p>`)).slice(0, 20).join('')}</details>` : ''}</div></div>
+    <div class="section"><h2>${img('dumbbell', 24)}STRENGTH PRs</h2><div class="panel"><p class="small muted">Estimated 1RM / session volume (lb)</p>
+    <ul class="rows">${records.map(([name, v]) => `<li><span>${esc(name)}</span><b class="cyan">${v.max} / ${v.volume}</b></li>`).join('') || '<li>Log weight and reps to start.</li>'}</ul></div></div>`;
+}
 RENDER.stats = () => {
   const h = H(), saved = Object.values(S().days).filter(d => d.recap).sort((a, b) => a.d < b.d ? 1 : -1), slain = {};
   S().trophies.forEach(t => { slain[t.id] = t; });
   const extra = S().trophies.filter(t => !D.ENCOUNTERS.some(e => e.id === t.id)).slice(-8);
-  return `<div class="kpis"><div class="well"><b>${h.saves}</b>SAVED DAYS</div><div class="well"><b>${h.best}</b>BEST STREAK</div><div class="well"><b>${h.life}</b>TOTAL XP</div></div>
+  const aura = S().prs.some(p => p.pr) || S().workoutLog.some(w => w.lifts.some(l => l.pr));
+  return `<div class="section"><h2>${img('crown', 24)}CHARACTER SHEET</h2>
+    <div class="panel row portrait ${h.cursed ? 'alarm' : ''}"><canvas id="character" width="36" height="36"></canvas>
+    <div class="grow"><h3 class="cyan">LV ${h.level}<br>${E.rank(h.level)}</h3><p>${h.hp}/100 HP${h.cursed ? ' / CURSED' : ''}</p>
+    <p class="small">Push ${E.bestPR('push')} / Pull ${E.bestPR('pull')}</p>${aura ? '<h3 class="gold">STRENGTH AURA</h3>' : ''}</div></div></div>
+    <div class="kpis"><div class="well"><b>${h.saves}</b>SAVED DAYS</div><div class="well"><b>${h.best}</b>BEST STREAK</div><div class="well"><b>${h.life}</b>TOTAL XP</div></div>
+    ${movementStats()}
     <div class="section"><h2>${img('lantern', 24)}SHRINE SHOP<span class="end gold">${h.gold} G</span></h2><div class="shop">${D.SHOP.map(it => { const st = E.shopState(it); return `<div class="panel it">${img(it.icon, 40)}<div class="grow"><h3>${it.name}</h3><p class="small muted">${it.desc}</p></div><button class="btn ${st.on ? 'on' : st.ok ? (st.owned ? '' : 'primary') : ''}" id="buy-${it.id}" data-act="buy" data-v="${it.id}"${st.ok ? '' : ' aria-disabled="true"'}>${st.owned ? st.on ? 'LIT' : 'LIGHT' : `${it.cost} G`}</button></div>`; }).join('')}</div></div>
     <div class="section"><h2>${img('camp', 24)}LAST 28 DAYS</h2><div class="panel form">${heatmap()}</div></div>
     <div class="section"><h2>${img('dumbbell', 24)}PUSH-UP MAX</h2><div class="panel">${lineChart('push', '#ff6229')}</div></div>
@@ -937,9 +1262,10 @@ async function saveDay(el) {
   if (day.saved && !H().loose) { recap(null); return; }
   if (!day.saved) {
     if (!g.ok) { nope(el, g.msg); return; }
-    const left = day.quests.filter(q => q.core && !q.done).length + D.CLASSES.filter(c => E.scheduled(c.id) && !day.learn[c.id].done).length;
-    if (!E.fullClear() && !day.cut && left) {
-      const go = await ask('LIGHT IT NOW?', `${plural(left, 'daily task')} still open. Saving now is fine, but it skips the full-clear chest (+60 XP, +30 gold, +15 HP).`, 'LIGHT THE FIRE', { no: 'KEEP GOING', icon: 'camp' });
+    const deferred = day.quests.filter(q => q.core && q.deferred).length;
+    const left = day.quests.filter(q => q.core && !q.done && !q.deferred).length + D.CLASSES.filter(c => E.scheduled(c.id) && !day.learn[c.id].done).length;
+    if (!day.cut && (left || deferred)) {
+      const go = await ask('LIGHT IT NOW?', `${plural(left, 'daily task')} unfinished. ${plural(deferred, 'daily quest')} deferred to tomorrow. Saving now skips today's full-clear chest (+60 XP, +30 gold, +15 HP).`, 'LIGHT THE FIRE', { no: 'KEEP GOING', icon: 'camp' });
       if (!go) return;
     }
   }
@@ -947,12 +1273,16 @@ async function saveDay(el) {
   const r = E.lightCampfire();
   if (!r) { UI.busy = false; return; }
   sfx('save'); win(4); burst(centre(el), SPARK, 44, 190); render();
+  if (r.uncursed) {
+    flash('#ffae33'); flashClass('escape', 1200); burst(centre(), [...BLOOD, ...SPARK], 60, 240);
+  }
   if (r.stoke) { float(centre(el), `+${r.banked} BANKED`, 'cyan'); buzz(40); }
-  else { await banner('DAY SAVED', `${r.banked} XP banked at ${fmtX(r.mult)}`, { icon: 'camp', color: '#ffae33', buzz: [40, 60, 40, 60, 90] }); await recap(r).done; }
+  else await banner(r.uncursed ? 'PENALTY ESCAPED!' : 'DAY SAVED', `${r.banked} XP banked at ${fmtX(r.mult)}`, { icon: 'camp', color: '#ffae33', buzz: [40, 60, 40, 60, 90] });
+  if (r.relit) await banner('FIRE RELIT!', 'Redemption complete. Back to 60 HP.', { icon: 'camp', color: '#4ce062', sound: 'save' });
+  if (r.levels.length) { win(3); await levelBanner(r.before, r.after); }
+  await bingoReward(r.bingo);
+  if (!r.stoke) await recap(r).done;
   UI.busy = false;
-  if (r.relit) banner('FIRE RELIT!', 'Redemption complete. Back to 60 HP.', { icon: 'camp', color: '#4ce062', sound: 'save' });
-  if (r.levels.length) { win(3); levelBanner(r.before, r.after); }
-  bingoReward(r.bingo);
 }
 function levelBanner(from, to) {
   const got = []; for (let l = from + 1; l <= to; l++) if (D.UNLOCKS[l]) got.push(D.UNLOCKS[l]);
@@ -961,7 +1291,8 @@ function levelBanner(from, to) {
 function recap(r) {
   const day = E.today(), rc = day.recap, c = E.counts(), row = (a, b, cls = '') => `<li><span>${a}</span><b class="${cls}">${b}</b></li>`;
   const cv = document.createElement('canvas');
-  const m = openModal({ title: nice(S().lastDay), icon: 'camp', color: '#b05a1a', render: () => {
+  const m = openModal({ title: nice(S().lastDay), icon: 'camp', color: '#b05a1a',
+    onClose: () => { if (campCanvas.isConnected) X.Diorama.attach(campCanvas); }, render: () => {
     const rows = [];
     if (r) {
       rows.push(row('Loose XP earned', r.base, 'amber'), row('Flame multiplier', fmtX(r.mult)));
@@ -972,12 +1303,45 @@ function recap(r) {
       if (r.trial && !r.relit) rows.push(row('Redemption trial', `${r.trial}/2`, 'red'));
     } else rows.push(row('XP banked', '+' + rc.banked, 'cyan'), row('Flame multiplier', fmtX(rc.mult)));
     rows.push(row('Quests, classes, workouts', `${c.quests + c.shrunk}, ${c.learn}, ${c.workouts}`), row('Boss damage today', day.dmg, 'red'), row('Streak', plural(H().streak, 'day'), 'amber'), row('Level', H().level), row('HP', `${H().hp}/100`));
-    return `<div class="scene" id="recap-scene"></div><p class="stamp">SAVED</p><ul class="rows">${rows.join('')}</ul><div class="well" style="padding:12px"><h3 class="amber">FIRST UP TOMORROW</h3><p>${esc(E.tomorrowFirst())}</p></div><button class="btn primary big block" data-act="close">REST</button><p class="muted small" style="text-align:center">The day is closed. Nothing else is owed.</p>`;
+    return `<div class="scene" id="recap-scene"></div><p class="stamp">SAVED</p><ul class="rows">${rows.join('')}</ul><div class="well" style="padding:12px"><h3 class="amber">FIRST UP TOMORROW</h3><p>${esc(E.tomorrowFirst())}</p></div><button class="btn primary big block" data-act="bed">HEAD TO BED</button><p class="muted small" style="text-align:center">The day is closed. Nothing else is owed.</p>`;
   } });
   m.after = () => { const s = $('#recap-scene', m.el); s.append(cv); X.Diorama.attach(cv); };
   m.after();
-  if (r && r.chest) setTimeout(() => { sfx('coin'); burst(centre(cv), SPARK, 40, 160); }, 500);
+  if (r && r.chest) setTimeout(() => { if (cv.isConnected) { sfx('coin'); burst(centre(cv), SPARK, 40, 160); } }, 500);
   return m;
+}
+
+function bedtime() {
+  const start = performance.now();
+  const m = openModal({ title: 'NIGHTFALL', closable: false, onClose: () => A.ambience(false), render: () => `
+    <canvas width="192" height="112" aria-label="The hero rests beside glowing coals"></canvas>
+    <div class="rest-card"><h3>RESTING · HP RECOVERING · SEE YOU TOMORROW</h3><p class="muted small">Tomorrow: ${esc(E.tomorrowFirst())}</p>
+    <button class="text-btn" data-act="wake">Wake / Back to Camp</button></div>` });
+  m.el.classList.add('nightfall');
+  m.draw = (ms, reduced) => {
+    const elapsed = (ms - start) / 1000, progress = reduced ? 1 : Math.min(1, elapsed / 3.6);
+    X.drawNight($('canvas', m.el), H().level, progress, reduced ? 0 : elapsed);
+    if (progress === 1) m.el.classList.add('resting');
+  };
+  A.ambience(S().settings.ambient);
+}
+function penaltyZone(html) {
+  const m = openModal({ title: 'PENALTY ZONE', icon: 'skull', closable: false, render: () => `
+    <canvas class="desert" width="192" height="112" aria-label="Giant Desert Centipede"></canvas>
+    <div class="system alarm form"><h3>PENALTY QUEST: SURVIVE</h3>${html}
+    <p>Streak broken. Cursed: 0.75x XP.</p><p>Today: learn or move, finish 2 quests, then light the fire. Reclaim 75% of the Dropped Soul.</p></div>
+    <button class="btn danger block" data-act="close">ENTER CAMP</button>` });
+  m.el.classList.add('penalty');
+  m.draw = (ms, reduced) => X.drawPenalty($('canvas', m.el), reduced ? 0 : ms / 1000);
+  sfx('curse'); buzz([80, 50, 140]); flash('#ff2244');
+  return m;
+}
+function heroPreview() {
+  let level = 1;
+  const m = openModal({ title: 'HERO TIERS', render: () => `<div class="portrait"><canvas width="36" height="36"></canvas><h3 class="cyan">LV ${level} / ${E.rank(level)}</h3></div>
+    <div class="weeks">${Array.from({ length: 20 }, (_, i) => `<button class="btn ${i + 1 === level ? 'on' : ''}" data-act="tier" data-v="${i + 1}">${i + 1}</button>`).join('')}</div>` });
+  m.select = n => { level = n; m.refresh(); };
+  m.draw = (ms, reduced) => X.drawHero($('canvas', m.el), level, false, reduced ? 0 : ms / 1000);
 }
 
 /* ---------- day rollover ---------- */
@@ -994,7 +1358,6 @@ async function report(ev) {
   if (!ev.length) return;
   const has = t => ev.some(e => e.type === t), boss = ev.filter(e => e.type === 'boss');
   if (has('hollow')) { shake(); flash('#e83b4a'); await banner('HOLLOWED', 'The fire went out', { color: '#e83b4a', icon: 'skull', sound: 'curse', buzz: [100, 60, 200] }); }
-  else if (has('miss')) { shake(); flash('#b366ff'); await banner('CURSED!', 'A day passed unsaved', { color: '#b366ff', icon: 'heartCursed', sound: 'curse', buzz: [80, 50, 140] }); }
   if (boss.length) { shake(); flash('#e83b4a'); await banner('BOSS STRIKES!', boss[boss.length - 1].name, { color: '#e83b4a', icon: 'boss_' + boss[boss.length - 1].sprite, sound: 'damage' }); }
   const line = e => {
     const d = `<span class="muted">${nice(e.d)}</span><br>`;
@@ -1013,7 +1376,11 @@ async function report(ev) {
   }
   const h = H(), day = E.today();
   const next = h.hollow ? 'Save two days in a row to relight the fire at 60 HP.' : h.soul ? `Save today to reclaim ${Math.round(h.soul.xp * D.PENALTY.soulReclaim)} XP and lift the Curse.` : h.cursed && !day.saved ? 'Save today to lift the Curse.' : '';
-  await openModal({ title: 'WHILE YOU WERE AWAY', icon: has('miss') || boss.length ? 'soul' : 'tent', color: has('miss') || boss.length ? '#6a35a8' : undefined, render: () => `<ul class="rows">${rows.map(line).map(([a, b, c]) => `<li><span>${a}</span><b class="${c}">${b}</b></li>`).join('')}</ul>${next ? `<p>${next}</p>` : ''}<button class="btn primary big block" data-act="close">CONTINUE</button>` }).done;
+  const summary = `<ul class="rows">${rows.map(line).map(([a, b, c]) => `<li><span>${a}</span><b class="${c}">${b}</b></li>`).join('')}</ul>${next ? `<p>${next}</p>` : ''}`;
+  if (has('miss')) {
+    UI.tab = 'camp'; showTab(); render(); $('#main').scrollTop = 0;
+    await penaltyZone(`<p>Missed save: -25 HP / 40% loose XP dropped on the first miss.</p>${summary}`).done;
+  } else await openModal({ title: 'WHILE YOU WERE AWAY', icon: boss.length ? 'soul' : 'tent', render: () => `${summary}<button class="btn primary big block" data-act="close">CONTINUE</button>` }).done;
 }
 
 /* ---------- settings ---------- */
@@ -1023,15 +1390,36 @@ function installHtml() {
   const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   return `<div class="section"><h3 class="amber">INSTALL</h3>${UI.install ? '<button class="btn primary block" data-act="install">INSTALL APP</button>' : `<p>${ios ? 'In Safari, tap Share, then Add to Home Screen.' : 'Open the browser menu and choose Install app or Add to Home screen.'}</p>`}</div>`;
 }
+function poolModal() {
+  openModal({ title: 'DAILY POOLS', icon: 'scroll', render: () => `<p>Changes apply to future rolls. One free reroll each day.</p>${D.PHASES.map(p => `<div class="section"><h3 class="amber">${p.name}</h3>
+    ${S().templates.filter(t => t.pool && t.phase === p.id).map(t => `<button class="pool-item well" data-act="edit-pool" data-id="${t.id}">${esc(t.title)}</button>`).join('')}
+    <button class="btn" data-act="edit-pool" data-v="${p.id}">+ ADD TO POOL</button></div>`).join('')}` });
+}
+function poolEditor(id, phase) {
+  const t = S().templates.find(x => x.id === id) || { phase, title: '', shrink: '' };
+  const m = openModal({ title: 'POOL QUEST', render: () => `
+    <label class="f">QUEST<textarea class="in" maxlength="140" id="pool-title">${esc(t.title)}</textarea></label>
+    <label class="f">SHRINK TO<input class="in" maxlength="140" id="pool-shrink" value="${esc(t.shrink)}"></label>
+    <button class="btn good" data-act="save-pool">SAVE QUEST</button>` });
+  m.submit = () => {
+    if (!E.editPool(id, t.phase, $('#pool-title').value, $('#pool-shrink').value)) return nope($('#pool-title'), 'Name your quest.');
+    m.close(); refreshTop();
+  };
+}
 function settingsModal() {
   const sw = (k, n, on, sub = '') => `<button class="switch" role="switch" id="sw-${k}" aria-checked="${on}" data-act="setting" data-v="${k}"><span class="tog"></span><span>${n}${sub ? `<br><span class="small muted">${sub}</span>` : ''}</span></button>`;
   openModal({ title: 'SETTINGS', icon: 'gear', render: () => {
     const s = S().settings, hard = E.hardcore();
     return `<div class="section"><h3 class="amber">STAKES</h3><div class="seg">${[['auto', 'AUTO'], ['safe', 'SAFE'], ['hard', 'HARDCORE']].map(([v, n]) => `<button class="btn ${s.stakes === v ? 'on' : ''}" data-act="stakes" data-v="${v}" aria-pressed="${s.stakes === v}">${n}</button>`).join('')}</div>
       <p class="small muted">${s.stakes === 'auto' ? `Auto arms penalties on Jan 4 and rests them after Mar 19. Right now: <span class="${hard ? 'red' : 'green'}">${hard ? 'hardcore' : 'safe'}</span>.` : hard ? 'Penalties are on every day, starting tonight.' : 'No penalties at all.'}</p></div>
-    ${hard ? '' : `<div class="section"><h3 class="amber">TRAINING SANDBOX</h3><p class="small muted">Visual previews only. Your save is never touched.</p><div class="two">${[['dmg', 'TEST DAMAGE'], ['curse', 'CURSED'], ['hollow', 'HOLLOWED'], ['shield', 'SHIELD BREAK'], ['level', 'LEVEL UP'], ['boss', 'PREVIEW BOSS']].map(([v, n]) => `<button class="btn" data-act="sandbox" data-v="${v}">${n}</button>`).join('')}</div></div>`}
+    <div class="section"><h3 class="amber">DAILY RITUALS</h3>
+      <button class="btn" data-act="pools">EDIT QUEST POOLS</button>
+      <label class="f">BEDTIME TARGET<input type="time" class="in" data-in="bedtime" value="${s.bedtime}" required></label>${sw('ambient', 'Bedtime wind & embers', s.ambient)}</div>
+    <div class="section"><h3 class="amber">TRAINING SANDBOX</h3><p class="small muted">Visual previews only. Your save is never touched.</p><div class="two">${[['dmg', 'TEST DAMAGE'], ['curse', 'CURSED'], ['hollow', 'HOLLOWED'], ['shield', 'SHIELD BREAK'], ['level', 'LEVEL UP'], ['boss', 'PREVIEW BOSS'], ['penalty', 'Preview Penalty Zone'], ['bed', 'Preview Bedtime'], ['hero', 'Preview Hero Tiers (Lv 1–20)']].map(([v, n]) => `<button class="btn" data-act="sandbox" data-v="${v}">${n}</button>`).join('')}</div></div>
     <div class="section"><h3 class="amber">CLASS DAYS</h3><p class="small muted">Classes on these days count toward the full-clear chest.</p>${D.CLASSES.map(c => `<div><p class="head" style="font-size:13px;color:${c.color};margin-bottom:6px">${esc(c.code)}</p><div class="days">${[1, 2, 3, 4, 5, 6, 0].map(d => { const on = S().schedule[c.id].includes(d); return `<button class="btn ${on ? 'on' : ''}" data-act="sched" data-v="${c.id}" data-n="${d}" aria-pressed="${on}" aria-label="${esc(c.code)} ${DAYN[d]}">${DAYN[d][0]}</button>`; }).join('')}</div></div>`).join('')}</div>
-    <div class="section"><h3 class="amber">DISPLAY AND SOUND</h3><div>${sw('crt', 'CRT scanlines', s.crt)}${sw('reduced', 'Reduced motion', s.reduced)}${sw('sound', 'Sound', !s.muted)}${navigator.vibrate ? sw('haptics', 'Vibration', s.haptics) : ''}</div></div>
+    <div class="section"><h3 class="amber">DISPLAY AND SOUND</h3><div>${sw('crt', 'CRT scanlines', s.crt)}${sw('reduced', 'Reduced motion', s.reduced)}${sw('sound', 'Sound', !s.muted)}${navigator.vibrate ? sw('haptics', 'Vibration', s.haptics) : ''}</div>
+      <button class="btn" data-act="test-sound">TEST SOUND</button><p class="cyan" role="status" id="audio-status">Audio session: ${A.session()}</p>
+      <p class="muted small">No chime? Check volume and Silent Mode.</p></div>
     <div class="section"><h3 class="amber">QUARTER WEEK</h3><select class="in" id="set-week" data-in="week" aria-label="Quarter week override"><option value="0">Auto (by date)</option>${D.ENCOUNTERS.map(e => `<option value="${e.week}"${s.week === e.week ? ' selected' : ''}>${e.week === 11 ? 'Finals' : 'Week ' + e.week}: ${e.name}</option>`).join('')}</select></div>
     ${installHtml()}
     <div class="section"><h3 class="amber">SAVE DATA</h3><p class="small muted">Stored only on this device. Export a backup every week or so.</p><div class="btns"><button class="btn" data-act="export">EXPORT</button><button class="btn" data-act="import">IMPORT</button></div><button class="btn block" data-act="restore">RESTORE DEFAULT QUESTS</button><button class="btn danger block" data-act="reset">RESET SAVE</button></div>`;
@@ -1066,7 +1454,9 @@ function fake(over, ms = 5000) {
   fakeTimer = setTimeout(() => { UI.fake = null; render(); }, ms);
 }
 function sandbox(v) {
-  if (E.hardcore()) return;
+  if (v === 'penalty') return penaltyZone('<p>Preview only / -25 HP / 40% loose XP dropped as a Soul.</p>');
+  if (v === 'bed') return bedtime();
+  if (v === 'hero') return heroPreview();
   if (v === 'boss') { bossPreview(); return; }
   while (top()) top().close();
   const at = { x: innerWidth / 2, y: innerHeight / 2 };
@@ -1092,6 +1482,18 @@ async function wake(on) {
   } catch (e) { lock = null; }
 }
 const ACT = {
+  hits: () => { UI.hits = !UI.hits; render(); },
+  pools: poolModal,
+  'edit-pool': el => poolEditor(el.dataset.id, el.dataset.v),
+  'save-pool': () => top().submit(),
+  reroll: el => {
+    if (!E.reroll(el.dataset.id)) return nope(el, 'No spare quest in this pool.');
+    sfx('chime'); render(); toast('Rerolled. Next free roll tomorrow.');
+  },
+  'test-sound': () => { const ok = A.test(); $('#audio-status').textContent = `Audio session: ${A.session()}${ok ? '' : ' / unavailable'}`; },
+  tier: el => top().select(+el.dataset.v),
+  bed: () => { top().close(); bedtime(); },
+  wake: () => { top().close(); },
   close: () => { sfx('tap'); if (top()) top().close(); },
   answer: el => { sfx('tap'); top().close(el.dataset.v); },
   tab: el => { UI.tab = el.dataset.v; sfx('tab'); showTab(); $('#main').scrollTop = 0; render(); },
@@ -1151,10 +1553,33 @@ const ACT = {
     openModal({ title: 'WINTER 2027', icon: 'chestOpen', color: '#b07a1e', render: () => `<ul class="rows">${[['Days saved', q.saved], ['Days missed', q.missed], ['Quests done', q.quests], ['Classes logged', q.learn], ['Workouts', q.workouts], ['Bosses slain', q.bosses], ['XP earned', q.xp], ['Best push-ups', q.push], ['Best pull-ups', q.pull]].map(([a, b]) => `<li><span>${a}</span><b class="gold">${b}</b></li>`).join('')}</ul><button class="btn primary big block" data-act="close">SPRING AWAITS</button>` });
   },
 
-  week: el => { UI.week = +el.dataset.v; UI.card = 0; sfx('tab'); render(); },
+  week: el => { UI.week = +el.dataset.v; UI.exercise = ''; sfx('tab'); render(); },
+  split: el => { UI.card = +el.dataset.v; UI.exercise = ''; sfx('tab'); render(); },
+  legacy: el => { UI.legacy = el.dataset.v; render(); },
+  expand: el => { UI.exercise = UI.exercise === el.dataset.e ? '' : el.dataset.e; render(); },
+  swap: el => swapModal(el.dataset.s, el.dataset.e),
+  'pick-swap': el => top().pick(el.dataset.v || $('#swap-name').value),
+  activity: el => {
+    if (top() && el.dataset.v) top().close();
+    activityModal(el.dataset.v);
+  },
+  choice: el => {
+    for (const b of el.parentElement.children) { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', b === el); }
+    top().update();
+  },
+  miles: el => { $('#miles').value = el.dataset.v; },
+  toggle: el => el.setAttribute('aria-checked', el.getAttribute('aria-checked') !== 'true'),
+  'log-activity': el => top().submit(el),
+  'undo-activity': el => { if (E.undoActivity(el.dataset.id)) { sfx('undo'); render(); refreshTop(); } },
   set: el => { const { s, e, i } = el.dataset, v = E.toggleSet(trainWeek(), s, e, +i); if (v === null) { nope(el, 'Session already cleared.'); return; } sfx(v ? 'tick' : 'undo'); buzz(15); render(); },
   ex: el => { const v = E.toggleExercise(trainWeek(), el.dataset.s, el.dataset.e); if (v === null) { nope(el, 'Session already cleared.'); return; } sfx(v ? 'chime' : 'undo'); buzz(15); render(); },
-  finish: el => { const at = centre(el), r = E.finishSession(trainWeek(), el.dataset.s); if (!r) { nope(el, 'Check off every exercise first.'); return; } render(); reward(r, at); banner('SESSION CLEAR!', `CRIT +${r.a.xp} XP${r.a.dmg ? `, ${r.a.dmg} boss damage` : ''}`, { icon: 'dumbbell', color: '#4ce062' }); },
+  finish: el => {
+    const at = centre(el), r = E.finishSession(trainWeek(), el.dataset.s);
+    if (!r) return nope(el, 'Check off every exercise and add reps for each weight.');
+    render(); reward(r, at);
+    banner('SESSION CLEAR!', `CRIT +${r.a.xp} XP / ${r.a.dmg} DMG / +${r.a.gold} G`, { icon: 'dumbbell', color: '#4ce062' });
+    if (r.records.length) banner('PR SLAYED!', r.records.join(' / '), { icon: 'crown', sound: 'level' });
+  },
   repeat: el => { if (E.repeatSession(trainWeek(), el.dataset.s)) { sfx('open'); render(); } else nope(el, 'Cleared today. Repeat it from tomorrow.'); },
   pr: el => {
     const f = $('#pr-' + el.dataset.v), at = centre(el), r = E.logPR(el.dataset.v, f.value);
@@ -1180,7 +1605,7 @@ const ACT = {
 
   buy: el => {
     const at = centre(el), r = E.buy(el.dataset.v); if (!r) return;
-    if (r.fail) { nope(el, { 'NEED GOLD': 'Not enough gold yet.', 'HP FULL': 'HP is already full.', 'MAX 4': 'You can hold 4 Shields at most.', 'MAX 3': 'You can hold 3 Wards at most.', HOLLOWED: 'Tonics do nothing while Hollowed. Finish the trial.' }[r.fail]); return; }
+    if (r.fail) { nope(el, { 'NEED GOLD': 'Not enough gold yet.', 'HP FULL': 'HP is already full.', 'MAX 2 EXTRA': 'You can hold 2 extra Shields at most.', 'MAX 3': 'You can hold 3 Wards at most.', HOLLOWED: 'Tonics do nothing while Hollowed. Finish the trial.' }[r.fail]); return; }
     render(); sfx(r.equip ? 'living' : 'coin'); buzz(25); burst(at, SPARK, 18, 90);
     if (r.heal) float(at, `+${r.heal} HP`, 'green'); else if (!r.equip) float(at, `-${r.it.cost} G`, 'gold');
   },
@@ -1218,6 +1643,14 @@ document.addEventListener('click', e => {
 });
 
 const IN = {
+  bedtime: el => { if (el.validity.valid && el.value) { S().settings.bedtime = el.value; E.save(); updateDusk(); } },
+  actual: el => {
+    const { s, e, i, f } = el.dataset;
+    if (!E.setActual(trainWeek(), s, e, +i, f, el.value)) {
+      el.value = E.session(trainWeek(), s).actual[e][i][f] ?? '';
+      nope(el, f === 'lb' ? 'Weight: 0-5000 lb.' : 'Enter 1-9999 whole reps or seconds.');
+    }
+  },
   add: el => { UI.add[el.dataset.f] = el.value; },
   topic: el => E.setLearnText(el.dataset.v, 'topic', el.value),
   note: el => E.setLearnText(el.dataset.v, 'note', el.value),
@@ -1227,7 +1660,7 @@ const IN = {
     const t = tile(+el.dataset.v), f = el.dataset.f;
     if (f === 'target') t.target = Math.max(1, Math.min(9999, Math.floor(+el.value) || 1));
     else if (f === 'type') { t.type = el.value; refreshTop(); }
-    else if (el.value.trim()) t[f] = el.value;
+    else t[f] = el.value;
     E.save();
   },
   sub: el => { tile(+el.dataset.v).subs[+el.dataset.j].t = el.value; E.save(); },
@@ -1239,10 +1672,10 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
   if (e.target.id === 'add-title' || e.target.id === 'add-shrink') ACT['add-save'](); else e.target.blur();
 });
-document.addEventListener('scroll', e => { if (e.target.classList && e.target.classList.contains('cards')) UI.card = Math.round(e.target.scrollLeft / (e.target.firstElementChild.offsetWidth + 15)); }, true);
 
 /* ---------- clocks and the frame loop ---------- */
 function tick() {
+  updateDusk();
   const t = S().timer;
   if (t) {
     const l = E.timerLeft();
@@ -1277,16 +1710,17 @@ function frame(ms) {
   X.Diorama.tick(t, q);
   if (UI.tab === 'camp') actor.draw(t, q);
   if (UI.preview) UI.preview.draw(t, q);
-  const h = view(), m = moodOf(h), f = q ? 0 : Math.floor(t * 1.7) % 2, c = avatar.getContext('2d');
-  c.clearRect(0, 0, 24, 24);
-  c.drawImage(X.canvasOf(t < UI.winUntil ? (Math.floor(t * 5) % 2 && !q ? 'heroWin1' : 'heroWin') : m === 'hurt' ? 'heroHurt' + f : m === 'cursed' ? 'heroCursed' + f : 'hero' + f), 0, 0);
+  const h = view();
+  X.drawHero(avatar, h.level, h.cursed, q ? 0 : t);
+  if (UI.tab === 'stats') X.drawHero($('#character'), h.level, h.cursed, q ? 0 : t);
+  top()?.draw?.(ms, q);
   if (!q) drawDust(t, dt); else dctx.clearRect(0, 0, dust.width, dust.height);
 }
 
 /* ---------- boot ---------- */
 async function intro() {
   if (S().flags.intro) return;
-  await openModal({ title: 'QUEST LOG 2027', icon: 'camp', color: '#b05a1a', render: () => `<ul class="rows" style="text-align:left"><li><span>Finish quests, classes and workouts. The XP stays <span class="amber">loose</span>.</span></li><li><span>Light the campfire to bank it and close the day. After midnight still counts until 4 AM.</span></li><li><span>${E.hardcore() ? 'Penalties are live: an unsaved day costs 25 HP.' : 'Penalties stay off until Jan 4. Test everything.'}</span></li><li><span>Classes start as Mon to Fri. Set your real days in Settings.</span></li></ul><button class="btn primary big block" data-act="close">ENTER CAMP</button>` }).done;
+  await openModal({ title: 'QUEST LOG 2027', icon: 'camp', color: '#b05a1a', render: () => `<ul class="rows" style="text-align:left"><li><span>Finish quests, classes and workouts. The XP stays <span class="amber">loose</span>.</span></li><li><span>Light the campfire to bank it and close the day. After midnight still counts until 4 AM.</span></li><li><span>${E.hardcore() ? 'Penalties are live: an unsaved day costs 25 HP.' : 'Penalties stay off until Jan 4. Test everything.'}</span></li><li><span>Winter class days are set. Adjust them in Settings.</span></li></ul><button class="btn primary big block" data-act="close">ENTER CAMP</button>` }).done;
   S().flags.intro = true; E.save();
 }
 function serviceWorker() {

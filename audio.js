@@ -3,28 +3,84 @@
 (() => {
 'use strict';
 let ctx = null, master = null, muted = false, noiseBuf = null;
+let primed = false, recovery = 0, ambient = false, wind = null, embers = 0;
+
+function playback() {
+  if ('audioSession' in navigator) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
+}
+playback();
+function session() {
+  try { return navigator.audioSession?.type === 'playback' ? 'playback' : 'default'; }
+  catch (e) { return 'default'; }
+}
 
 const midi = n => 440 * Math.pow(2, (n - 69) / 12);
 
-function unlock() {
+function unlock(gesture = false) {
+  playback();
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return;
-  if (!ctx) {
+  if (!ctx || ctx.state === 'closed') {
     try {
       ctx = new AC();
       const comp = ctx.createDynamicsCompressor();
       master = ctx.createGain();
-      master.gain.value = 0.32;
+      master.gain.value = muted ? 0 : 0.32;
+      primed = false;
       master.connect(comp); comp.connect(ctx.destination);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const d = noiseBuf.getChannelData(0);
       let held = 0;
       for (let i = 0; i < d.length; i++) { if (i % 3 === 0) held = Math.random() * 2 - 1; d[i] = held; }
-    } catch (e) { ctx = null; return; }
+    } catch (e) { ctx = null; console.warn('Audio unavailable', e); return; }
   }
   /* iOS suspends the context after calls and app switches */
-  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  const suspended = ctx.state !== 'running';
+  if (suspended) ctx.resume().catch(() => { primed = false; });
+  if (gesture && (!primed || suspended)) {
+    const silent = ctx.createBufferSource();
+    silent.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    silent.connect(ctx.destination); silent.start(0);
+    primed = true;
+  }
 }
+
+function ambience(on) {
+  ambient = on;
+  clearInterval(embers);
+  if (wind) { wind.stop(); wind.disconnect(); wind = null; }
+  if (!on || muted || document.hidden) return;
+  unlock();
+  if (!ctx) return;
+  wind = ctx.createBufferSource();
+  const filter = ctx.createBiquadFilter(), g = ctx.createGain();
+  filter.frequency.value = 380; filter.type = 'lowpass';
+  g.gain.setValueAtTime(0, ctx.currentTime);
+  g.gain.linearRampToValueAtTime(0.11, ctx.currentTime + 1.8);
+  wind.buffer = noiseBuf; wind.loop = true;
+  wind.connect(filter); filter.connect(g); g.connect(master); wind.start();
+  embers = setInterval(() => {
+    if (Math.random() < 0.55) noise(0, 0.03 + Math.random() * 0.06, { freq: 1000 + Math.random() * 2200, vol: 0.07, type: 'bandpass' });
+  }, 280);
+}
+document.addEventListener('visibilitychange', () => {
+  clearTimeout(recovery);
+  if (document.hidden) { ambience(ambient); return; }
+  if (!ctx) return;
+  unlock();
+  if (ambient) ambience(true);
+  const previous = ctx;
+  // A WebKit resume promise can hang indefinitely after a PWA app switch.
+  recovery = setTimeout(() => {
+    if (!previous || previous !== ctx || document.hidden || ctx.state === 'running') return;
+    const restart = ambient;
+    ambience(false);
+    previous.close().catch(e => console.warn('Could not close interrupted audio', e));
+    ctx = master = noiseBuf = null;
+    unlock();
+    if (restart) ambience(true);
+  }, 850);
+});
 
 function tone(freq, at, dur, { type = 'square', vol = 0.3, to = 0, vib = 0 } = {}) {
   const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain();
@@ -60,7 +116,7 @@ const SFX = {
   tab() { tone(520, 0, 0.045, { vol: 0.14 }); tone(780, 0.035, 0.05, { vol: 0.12 }); },
   tap() { tone(330, 0, 0.04, { vol: 0.14, to: 240 }); },
   open() { run([60, 67], 0.04, 0.07, { vol: 0.14, type: 'triangle' }); },
-  chime() { run([76, 83, 88], 0.065, 0.16, { vol: 0.2 }); tone(midi(64), 0, 0.2, { type: 'triangle', vol: 0.2 }); },
+  chime() { run([76, 83, 88], 0.065, 0.16, { vol: 0.2 }); run([64, 71, 76], 0.065, 0.32, { type: 'triangle', vol: 0.26 }); },
   undo() { run([72, 67, 60], 0.05, 0.08, { vol: 0.16 }); },
   crit() {
     run([83, 88, 95, 100, 95, 100, 107], 0.05, 0.13, { vol: 0.2 });
@@ -75,14 +131,26 @@ const SFX = {
     [[48, 0], [55, 0.12], [60, 0.24], [64, 0.36], [67, 0.48], [72, 0.6]].forEach(([n, t]) => tone(midi(n), t, 1.7 - t, { type: 'triangle', vol: 0.24, vib: 1.5 }));
     run([79, 84, 88], 0.11, 0.5, { vol: 0.07 });
   },
-  hit() { noise(0, 0.16, { vol: 0.42, freq: 1500, to: 120 }); tone(170, 0, 0.18, { vol: 0.32, to: 45 }); },
+  hit() {
+    noise(0, 0.19, { vol: 0.52, freq: 7800, to: 480, type: 'bandpass', q: 1.4 });
+    tone(1740, 0.02, 0.1, { type: 'triangle', vol: 0.15, to: 390 });
+    noise(0.09, 0.2, { vol: 0.48, freq: 1600, to: 90 });
+    tone(170, 0.09, 0.24, { type: 'triangle', vol: 0.6, to: 42 });
+    tone(110, 0.09, 0.1, { vol: 0.17, to: 55 });
+  },
   bossDown() {
     noise(0, 0.7, { vol: 0.42, freq: 2400, to: 60 }); tone(220, 0, 0.6, { type: 'sawtooth', vol: 0.18, to: 30 });
     [[67, 0.5, 0.12], [67, 0.63, 0.12], [67, 0.76, 0.12], [72, 0.9, 0.35], [70, 1.26, 0.2], [72, 1.47, 0.14], [74, 1.62, 0.14], [79, 1.78, 0.75]].forEach(([n, t, d]) => { tone(midi(n), t, d, { vol: 0.2 }); tone(midi(n - 12), t, d, { type: 'triangle', vol: 0.26 }); tone(midi(n + 4), t, d, { vol: 0.07 }); });
   },
-  level() { run([60, 64, 67, 72, 76, 79, 84, 88, 91, 96], 0.06, 0.18, { vol: 0.18 }); [72, 76, 79].forEach(n => tone(midi(n), 0.62, 0.8, { type: 'triangle', vol: 0.2, vib: 3 })); },
+  level() {
+    [36, 43, 48].forEach(n => tone(midi(n), 0, 1.25, { type: 'triangle', vol: 0.31, vib: 1.5 }));
+    run([60, 64, 67, 72, 76, 79, 84, 88, 91, 96], 0.06, 0.18, { vol: 0.18 });
+    [72, 76, 79].forEach(n => tone(midi(n), 0.62, 0.8, { type: 'triangle', vol: 0.2, vib: 3 }));
+  },
   damage() { tone(300, 0, 0.26, { type: 'sawtooth', vol: 0.26, to: 60 }); noise(0, 0.2, { vol: 0.35, freq: 900, to: 90 }); },
   curse() {
+    tone(64, 0, 2.1, { type: 'triangle', vol: 0.48, to: 42, vib: 1.2 });
+    tone(128, 0.32, 1.3, { vol: 0.14, to: 88 });
     [[36, 0], [42, 0.05], [48, 0.1], [51, 0.15]].forEach(([n, t]) => tone(midi(n), t, 1.6, { type: 'sawtooth', vol: 0.12, vib: 4, to: midi(n - 2) }));
     noise(0, 1.2, { vol: 0.15, freq: 500, to: 60 });
   },
@@ -99,15 +167,28 @@ const SFX = {
 };
 
 window.GameAudio = {
-  unlock,
+  unlock, session, ambience,
+  test() {
+    unlock(true);
+    if (!ctx) return false;
+    master.gain.cancelScheduledValues(0);
+    master.gain.setValueAtTime(0.32, ctx.currentTime);
+    SFX.chime();
+    if (muted) master.gain.setValueAtTime(0, ctx.currentTime + 0.6);
+    return true;
+  },
   play(name) {
     if (muted || !SFX[name]) return;
     unlock();
     if (!ctx) return;
     try { SFX[name](); } catch (e) { /* audio is never allowed to break the game */ }
   },
-  setMuted(m) { muted = !!m; if (master) master.gain.value = m ? 0 : 0.32; },
+  setMuted(m) {
+    muted = !!m;
+    if (master) { master.gain.cancelScheduledValues(0); master.gain.value = m ? 0 : 0.32; }
+    if (ambient) ambience(true);
+  },
   names: Object.keys(SFX)
 };
-['pointerdown', 'touchend', 'keydown'].forEach(ev => window.addEventListener(ev, unlock, { passive: true }));
+['pointerdown', 'touchend', 'click', 'keydown'].forEach(ev => window.addEventListener(ev, () => unlock(true), { passive: true, capture: true }));
 })();
