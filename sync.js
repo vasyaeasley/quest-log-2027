@@ -44,12 +44,14 @@ function restoreMetadata(s, raw) {
     for (const x of items) copy(x, byId.get(x.id));
   };
   for (const k of ['settings', 'schedule', 'topics', 'shop', 'hero']) copy(s[k], raw[k]);
+  for (const key of Object.keys(s.settings.weekend)) copy(s.settings.weekend[key], raw.settings?.weekend?.[key]);
   copy(s.bingo.focus, raw.bingo?.focus);
   s.bingo.tiles.forEach((tile, i) => copy(tile, raw.bingo?.tiles?.[i]));
   for (const k of lists) copyList(s[k], raw[k]);
   for (const [d, day] of Object.entries(s.days)) {
     const old = raw.days[d];
     copy(day, old);
+    if (day.weekendRest) copy(day.weekendRest, old.weekendRest);
     if (day.stretchBonus) copy(day.stretchBonus, old.stretchBonus);
     for (const [key, check] of Object.entries(day.stretches)) copy(check, old.stretches?.[key]);
     for (const [cid, l] of Object.entries(day.learn)) copy(l, old.learn?.[cid]);
@@ -71,6 +73,7 @@ function records(s) {
     list(`quests:${date}`, d.quests, questId);
     list(`activities:${date}`, d.activities);
     list(`hits:${date}`, d.hits);
+    if (d.weekendRest) map.set(`weekendRest:${date}`, d.weekendRest);
     if (d.stretchBonus) map.set(`stretch:${date}`, d.stretchBonus);
     for (const [key, check] of Object.entries(d.stretches)) map.set(`hold:${date}:${key}`, check);
     for (const [cid, l] of Object.entries(d.learn)) map.set(`learn:${date}:${cid}`, l);
@@ -99,7 +102,9 @@ function track(s, previous, now = Date.now()) {
   }
   for (const key of before.keys()) mark(key);
   const touch = (x, old) => { if (!same(x, old)) x.u = time; };
-  for (const k of ['settings', 'schedule', 'topics', 'shop', 'hero']) touch(s[k], previous[k]);
+  for (const k of ['schedule', 'topics', 'shop', 'hero']) touch(s[k], previous[k]);
+  for (const key of Object.keys(s.settings.weekend)) touch(s.settings.weekend[key], previous.settings.weekend[key]);
+  if (!same({ ...s.settings, weekend: null }, { ...previous.settings, weekend: null })) s.settings.u = time;
   for (const [date, day] of Object.entries(s.days)) touch(day, previous.days[date]);
   touch(s.bingo.focus, previous.bingo.focus);
   s.bingo.tiles.forEach((tile, i) => {
@@ -186,7 +191,22 @@ function merge(local, remote, base) {
     out.nextGym = (a.workoutLog.some(w => w.id === lastGym.id) ? a : b).nextGym;
   }
   const choose = (x, y, prev) => same(x, prev) ? y : same(y, prev) ? x : newer(x, y);
-  for (const k of ['settings', 'schedule', 'topics', 'shop']) out[k] = choose(a[k], b[k], base?.[k]);
+  for (const k of ['schedule', 'topics', 'shop']) out[k] = choose(a[k], b[k], base?.[k]);
+  const general = settings => ({ ...settings, weekend: null });
+  out.settings = choose(general(a.settings), general(b.settings), base && general(base.settings));
+  out.settings.weekend = {};
+  for (const key of keys(a.settings.weekend, b.settings.weekend)) {
+    const x = a.settings.weekend[key], y = b.settings.weekend[key], prev = base?.settings.weekend[key];
+    const hours = out.settings.weekend[key] = { ...choose(x, y, prev) };
+    if (prev) {
+      if (x.wake === prev.wake || y.wake === prev.wake) hours.wake = x.wake === prev.wake ? y.wake : x.wake;
+      const changedHours = v => v.open !== prev.open || v.close !== prev.close;
+      if (changedHours(x) !== changedHours(y)) {
+        const source = changedHours(x) ? x : y;
+        hours.open = source.open; hours.close = source.close;
+      }
+    }
+  }
   out.shop.owned = [...new Set([...a.shop.owned, ...b.shop.owned])];
   for (const key in out.flags) out.flags[key] = a.flags[key] || b.flags[key];
   out.timer = a.timer;
@@ -194,6 +214,11 @@ function merge(local, remote, base) {
   for (const date of keys(a.days, b.days)) {
     const l = a.days[date], r = b.days[date];
     const d = out.days[date] = { ...newer(l, r) };
+    if (l?.weekendRest || r?.weekendRest) d.weekendRest = newer(l?.weekendRest, r?.weekendRest);
+    if (d.weekendRest?.on && date < out.lastDay) {
+      if (!d.saved) d.status = 'rest';
+      delete d.weekendLoss;
+    }
     d.quests = union(`quests:${date}`, l?.quests, r?.quests, questId);
     d.activities = union(`activities:${date}`, l?.activities, r?.activities);
     d.stretches = {};
@@ -233,6 +258,7 @@ function merge(local, remote, base) {
     const l = a.bosses[key], r = b.bosses[key];
     out.bosses[key] = l && r ? { ...(l.hp < r.hp ? l : r), hp: Math.min(l.hp, r.hp),
       dead: l.dead || r.dead, struck: l.struck || r.struck, bounty: l.bounty || r.bounty } : l || r;
+    if (out.days[out.bosses[key].end]?.weekendRest?.on) out.bosses[key].struck = false;
   }
   out.bingo.tiles = a.bingo.tiles.map((x, i) => {
     const y = b.bingo.tiles[i], tile = { ...choose(x, y, base?.bingo.tiles[i]) };
@@ -252,14 +278,20 @@ function merge(local, remote, base) {
     }
     // Banked XP crosses level boundaries; add progress in lifetime level coordinates.
     const banked = hero => (hero.level - 1) * (100 + (hero.level - 2) * 17.5) + hero.xp;
-    // Offline rollover may have penalized a day already saved by the other device.
+    // Offline rollover may have penalized a day saved or protected on the other device.
+    const resting = out.days[base.lastDay]?.weekendRest?.on;
     const missed = (x, y) => x.lastDay === window.QuestEngine.addDays(base.lastDay, 1) &&
-      ['missed', 'ward'].includes(x.days[base.lastDay]?.status) && y.days[base.lastDay]?.saved;
+      (resting && x.days[base.lastDay]?.weekendLoss || ['missed', 'ward'].includes(x.days[base.lastDay]?.status) && y.days[base.lastDay]?.saved);
     const stale = missed(a, b) ? a : missed(b, a) ? b : null;
     if (stale) {
       const saved = stale === a ? b : a;
       for (const k of ['hp', 'streak', 'cursed', 'soul', 'hollow', 'missRun', 'wards']) h[k] = saved.hero[k];
-      if (stale.hero.soul?.from === base.lastDay) stale.hero.loose += stale.hero.soul.xp;
+      const loss = stale.days[base.lastDay]?.weekendLoss;
+      if (resting && loss) {
+        stale.hero.loose += loss.loose;
+        stale.hero.xp += loss.xp;
+        stale.hero.level += loss.levels;
+      } else if (stale.hero.soul?.from === base.lastDay) stale.hero.loose += stale.hero.soul.xp;
     }
     const bothBanked = banked(a.hero) > banked(base.hero) && banked(b.hero) > banked(base.hero) && a.lastDay === b.lastDay;
     let progress = delta(banked(a.hero), banked(b.hero), banked(base.hero));

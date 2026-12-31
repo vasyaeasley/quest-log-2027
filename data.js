@@ -83,8 +83,17 @@ const QUESTS = [
   quest('body', 'living', 'Active body check: climb, run, lift, or sport w/ friends', '10 push-ups + 2 strict pull-ups'),
   quest('park', 'evening', 'Park phone charger across the room before midnight', 'Flip phone grayscale & put out of reach'),
   quest('bag', 'evening', 'Pack gym shoes/chalk bag + water bottle for tomorrow', 'Shoes by the door', 'S'),
-  quest('reset', 'evening', '2-min desk/room reset + 5 min stretch before bed', 'Clear just your workspace', 'S')
+  quest('reset', 'evening', '2-min desk/room reset + 5 min stretch before bed', 'Clear just your workspace', 'S'),
+  { ...quest('weekend-wake', 'morning', 'Up within 1 hr of weekday wake time + sunlight', 'Open the curtains and drink water', 'S'), days: [6, 0] },
+  { ...quest('weekend-bingo', 'living', 'Complete 1 Bingo tile step (or log toward a counter)', 'Choose the next tiny step', 'S'), days: [6, 0] },
+  { ...quest('weekend-reset', 'living', '20-min apartment/room/laundry reset or grocery/meal prep', 'Put away five things'), days: [6, 0] },
+  { ...quest('weekend-pack', 'evening', '5-min Sunday pack: bag, gym shoes & water bottle ready for Monday', 'Put your bag by the door', 'S'), days: [0] }
 ];
+
+const WEEKEND = {
+  sat: { wake: '10:30', open: '15:00', close: '19:00' },
+  sun: { wake: '10:00', open: '15:00', close: '23:00' }
+};
 
 const CLASSES = [
   { id: 'phys130b', code: 'PHYS 130B', name: 'Mechanics', icon: 'phys130b', color: '#7fb5ff', hint: 'e.g. Coupled oscillators' },
@@ -272,5 +281,5 @@ const SHOP = [
 ];
 const TILE_ICONS = ['star', 'shoe', 'tent', 'scroll', 'pullbar', 'dumbbell', 'chalk', 'russian', 'phys130b', 'phys135b', 'chem', 'bookIcon', 'gear', 'coin', 'heart', 'potion', 'crown', 'lantern'];
 
-window.QDATA = { QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, CLASSES, MEETINGS, WINDOWS, PLAN, SESSIONS, EXERCISES, STRETCHES, BASELINE, ACTIVITIES, BINGO, SHOP, TILE_ICONS };
+window.QDATA = { QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, WEEKEND, CLASSES, MEETINGS, WINDOWS, PLAN, SESSIONS, EXERCISES, STRETCHES, BASELINE, ACTIVITIES, BINGO, SHOP, TILE_ICONS };
 })();

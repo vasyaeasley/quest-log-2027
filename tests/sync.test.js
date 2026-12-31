@@ -245,14 +245,74 @@ test('Gist merges independent holds and counts the same daily stretch reward onl
   assert.equal(undone.hero.loose, base.hero.loose);
 });
 
+test('weekend spotlight favors unfinished focus, falls back by date and never suggests FREE', () => {
+  use();
+  const sat = '2027-01-09', sun = '2027-01-10';
+  E.toggleFocus(1); E.toggleFocus(2);
+  assert.deepEqual(E.compass(sat).targets, [1, 2]);
+  E.editTile(1, t => { t.done = true; });
+  assert.deepEqual(E.compass(sun).targets, [2]);
+  const saturday = E.compass(sat, new Date(2027, 0, 9, 13, 30));
+  assert.equal(saturday.current.action, 'bingo');
+  assert.ok(saturday.current.note.includes(E.S.bingo.tiles[2].short));
+  const sunday = E.compass(sun, new Date(2027, 0, 10, 21));
+  assert.match(sunday.current.note, /10:00 AM RUSN 002/);
+  assert.match(E.compass('2027-01-17', new Date(2027, 0, 17, 21)).current.note, /Rest Shrine/);
+  E.S.bingo.tiles.forEach(t => { t.type = 'once'; t.done = true; });
+  assert.deepEqual(E.compass(sat).targets, []);
+  assert.equal(E.compass(sat).route.find(x => x.title === 'BINGO SPOTLIGHT').action, '');
+});
+
+test('Gist payload merges weekend hours and date-specific rest independently of settings and study edits', () => {
+  const sat = '2027-01-09', sun = '2027-01-10';
+  use(device({ lastDay: sat }));
+  const base = copy();
+  E.setWeekend('sat', { wake: '09:45', open: '15:00', close: '19:00' });
+  E.toggleWeekendRest();
+  const mac = Q.readFile(Q.payload(copy()));
+  use(device(base));
+  E.S.settings.muted = true;
+  E.setWeekend('sat', { wake: '10:30', open: '14:30', close: '19:30' });
+  E.setWeekend('sun', { wake: '10:15', open: '15:30', close: '22:00' });
+  E.completeLearn('russian');
+  use(device(Q.merge(mac, copy(), base)));
+  assert.ok(E.S.settings.muted && E.compass().resting && E.compass().anchor);
+  assert.equal(E.compass().route[0].end, 585);
+  E.toggleWeekendRest();
+  const src = date => E.compass(date).route.find(x => x.title === 'SRC OPEN');
+  assert.deepEqual([src(sat).start, src(sat).end, src(sun).start, src(sun).end], [870, 1170, 930, 1320]);
+  assert.equal(E.compass(sun).route[0].end, 615);
+  assert.ok(!E.compass(sun).resting);
+});
+
+test('an offline Sunday rest choice cancels a stale missed-day and boss penalty on sync', () => {
+  const sun = '2027-01-10';
+  use(device({ created: day, lastDay: sun, hero: { streak: 6, level: 4, xp: 75, loose: 25 } }));
+  const base = copy();
+  E.toggleWeekendRest();
+  const resting = copy();
+  use(device(base));
+  E.settle('2027-01-11');
+  assert.equal(E.S.hero.hp, 60);
+  const extra = run().a.xp;
+  E.load('2027-01-11');
+  const merged = Q.merge(copy(), resting, base);
+  assert.equal(merged.days[sun].status, 'rest');
+  assert.equal(merged.bosses.W1.struck, false);
+  for (const key of ['xp', 'hp', 'streak', 'level', 'cursed', 'soul']) assert.equal(merged.hero[key], base.hero[key]);
+  assert.equal(merged.hero.loose, base.hero.loose + extra);
+});
+
 test('Winter Compass follows the seven daily routes, Wednesday Zoom, MLK and the 4 AM boundary', () => {
   use();
   const unchanged = copy();
   const expected = [
     [[650, 960], [1010, 1680]], [[650, 840], [1010, 1680]], [[650, 960], [1250, 1680]],
-    [[650, 720], [770, 840], [1010, 1680]], [[710, 960], [1010, 1680]], [[240, 1680]], [[240, 1680]]
+    [[650, 720], [770, 840], [1010, 1680]], [[710, 960], [1010, 1680]],
+    [[240, 630], [630, 780], [780, 900], [900, 1140], [1140, 1680]],
+    [[240, 600], [600, 630], [630, 750], [750, 900], [900, 1380], [1230, 1680]]
   ];
-  const notes = [/SRC Gym/, /Running Club/, /No extra studying/, /zero guilt/, /Mechanics/, /rest/, /rest/];
+  const notes = [/SRC Gym/, /Running Club/, /No extra studying/, /zero guilt/, /Mechanics/, /The Rock/, /belay 5:30–9:30 PM/];
   expected.forEach((windows, i) => {
     const { route } = E.compass(E.addDays('2027-01-04', i));
     assert.equal(route.some(x => x.zoom || /zoom/i.test(x.note)), i === 2);

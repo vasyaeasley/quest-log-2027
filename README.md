@@ -2,7 +2,7 @@
 
 A pixel-RPG quest log for UCR Winter 2027: rotating daily quests, a coursework queue, a 10-week hybrid strength plan, a Bingo card and weekly bosses. It is an offline-ready web app in plain HTML, CSS and JavaScript, with no build step and no libraries.
 
-**v1.3.1** adds muscle guides, clearer exercise swaps, optional mobility bonuses and live gym suggestions in the Day Compass. Phones keep the single column, safe areas and bottom navigation; screens at least 960px wide use two columns and top navigation. The save key (`quest2027_rpg_v2`) and schema (2) are unchanged. Finish an in-progress v1.1 workout with its original sets; repeating it starts the new plan. Older A/B/C circuits are still accessible under Home / Express for their original week.
+**v1.3.2** adds Weekend Rhythm to the Day Compass. Phones keep the single column, safe areas and bottom navigation; screens at least 960px wide use two columns and top navigation. The save key (`quest2027_rpg_v2`) and schema (2) are unchanged. Finish an in-progress v1.1 workout with its original sets; repeating it starts the new plan. Older A/B/C circuits are still accessible under Home / Express for their original week.
 
 ## Run it locally
 
@@ -51,7 +51,11 @@ Auto-sync checks on open and foreground (20-second cooldown) and waits two secon
 
 ## Day Compass
 
-Tap **Next Up** in Camp for today's timeline. **Settings > Class Schedule** edits each course label, day, time and Zoom flag, and toggles the expanded view. Wednesday's Zoom reminder runs from 10:30 to 11:20 AM local time. Suggested study, movement and rest windows are optional: they never affect HP, rewards or the save gate. Class days still count toward the full-clear chest. January 18 is a Rest Shrine, and the game day still changes at 4 AM.
+Tap **Next Up** in Camp for today's timeline. **Settings > Class Schedule** edits each course label, day, time and Zoom flag. Wednesday's Zoom reminder runs from 10:30 to 11:20 AM local time. Suggested study, movement and rest windows are optional: they never affect HP, rewards or the save gate. Class days still count toward the full-clear chest. January 18 is a Rest Shrine, and the game day still changes at 4 AM.
+
+**Settings > Day Compass** controls the expanded view and weekend anchors. Saturday defaults to a 10:30 AM wake target, outdoor run, Bingo and SRC from 3–7 PM. Sunday defaults to a 10 AM wake target, study, errands, SRC from 3–11 PM and an 8:30 PM Monday packing reminder. The Belay Wall note is Sunday–Thursday, 5:30–9:30 PM. Hours are editable defaults, not a live facility feed. Save each day's changes separately.
+
+The weekend target favors unfinished weekly Bingo picks, then rotates other unfinished tiles. Before 1 PM, a run, climb, workout, Learn completion or two quests clears the morning nudge. Weekend habits enter future quest rolls without changing today's list. **Weekend Rest Mode** in Next Up replaces training prompts with easy mobility until the next 4 AM rollover. It protects that day from a missed-save penalty or a boss deadline strike without granting a save, streak increase or trophy. Normal stakes resume the next game day. Weekend settings and dated rest choices sync with your save.
 
 ## House rules
 
