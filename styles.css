@@ -196,6 +196,28 @@ label.f { display: flex; flex-direction: column; gap: 5px; font: 400 12px/1.2 va
 summary { cursor: pointer; padding: 10px 0; min-height: 44px; color: var(--cyan); }
 details p { padding-block: 6px; }
 .rest-on { background: #2a1d10; }
+.muscles { display: inline-flex; flex-wrap: wrap; gap: 5px; vertical-align: middle; }
+.muscles span, .gear { padding: 4px 6px; font: 400 11px/1.2 var(--head); text-transform: uppercase; }
+.muscles span { --tag: var(--cyan); color: var(--tag); background: #161e30; border: 1px solid #39425c; }
+.muscles [data-muscle$="Chest"] { --tag: #ff9b80; }
+.muscles [data-muscle$="Shoulders"] { --tag: #c6a5ff; }
+.muscles [data-muscle$="ceps"], .muscles [data-muscle="Forearms"] { --tag: var(--gold); }
+.muscles :is([data-muscle="Quads"], [data-muscle="Glutes"], [data-muscle="Hamstrings"], [data-muscle="Calves"]) { --tag: #85e397; }
+.muscles [data-muscle$="Abs"], .muscles [data-muscle="Hip Flexors"] { --tag: #ff9ccc; }
+.muscles span:first-child { color: var(--ink); background: var(--tag); border-color: var(--tag); }
+.lift-cue, .swap-option .why, .muscle-guide p { font: 400 18px/1.15 var(--body); color: #c1cbe1; }
+.muscle-guide summary, .mobility summary { font: 400 12px/1.4 var(--head); padding: 12px; }
+.muscle-guide summary { width: fit-content; background: #102531; box-shadow: inset 0 -3px #1d6f80; }
+.muscle-guide p, .hold { margin-top: 9px; border-top: 2px solid #29334b; }
+.swap-option { flex-direction: column; align-items: start; text-align: left; padding-block: 12px 15px; }
+.swap-option[aria-pressed=true] { --top: var(--cyan); --face: #122738; }
+.gear { background: var(--ink); color: var(--amber); }
+.mobility { padding: 0 12px; border-left: 3px solid var(--green); }
+.mobility summary { padding-inline: 0; color: #93ebac; }
+.mobility summary span { display: block; color: var(--gold); margin-top: 4px; }
+.hold { padding: 12px 0; }
+.hold p { color: #c1cbe1; margin: 3px 0 7px; }
+.hold .btn { font-size: 12px; }
 
 /* ---------- bingo ---------- */
 .tiers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; text-align: center; } .tiers > div { padding: 9px 4px; font: 400 12px/1.3 var(--head); color: var(--muted); } .tiers .on { color: var(--gold); }

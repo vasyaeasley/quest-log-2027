@@ -53,6 +53,7 @@ const REWARD = {
   workout: { xp: 55, dmg: 50, gold: 12 }, pr: { xp: 120, dmg: 50, gold: 10 }, sprint: { xp: 20, dmg: 10, gold: 3 },
   warmup: { xp: 10, dmg: 5, gold: 1 }, run: { xp: 25, dmg: 18, gold: 4 }, climb: { xp: 30, dmg: 22, gold: 5 },
   combo: { xp: 25, dmg: 20, gold: 5 },
+  stretch: { xp: 10, dmg: 5, gold: 2 },
   fullClear: { xp: 60, gold: 30, hp: 15 }, boss: { xp: 100, gold: 75, hp: 15 },
   tile: { xp: 100, gold: 50 }, line: { xp: 300, gold: 150 }, quarter: { xp: 250, gold: 200 }
 };
@@ -107,11 +108,11 @@ const MEETINGS = [
   ...meeting('chem', [3], 1080, 1250, 'Lab')
 ];
 const WINDOWS = {
-  1: ['Study straight after Russian → SRC Gym before 4 PM.', 'Light evening. Save by the fire.'],
-  2: ['Study after Russian — swap with gym anytime.', 'Free time. Home treadmill or a night lift with friends. Running Club meets at 4 PM during Chem.'],
-  3: ['ESCAPE ROOM: Leave right after Zoom → library study → SRC Gym before 4 PM.', 'Stacked night — light the campfire after lab. No extra studying.'],
-  4: ['Snack / light review.', 'Lunch / reset.', 'Minimal studying or a light stretch or walk. Fried-brain day, zero guilt.'],
-  5: ['Workout after Mechanics discussion; optional light homework.', 'Light evening. Leave overflow for the weekend.']
+  1: ['Study after Russian → SRC Gym: {muscles} before 4 PM.', 'Light evening. Save by the fire.'],
+  2: ['Study after Russian — swap with gym anytime.', 'Free time — optional treadmill run or gym with friends. Running Club meets at 4 PM during Chem.'],
+  3: ['ESCAPE ROOM: Leave after Zoom → library study → SRC Gym: {muscles} before 4 PM.', 'Stacked night — light the campfire after lab. No extra studying.'],
+  4: ['Snack / light review.', 'Lunch / reset.', 'Low energy — Core & Shoulder/Leg Stretching (optional). Rest with zero guilt.'],
+  5: ['After Mechanics → SRC Gym: {muscles} (optional light HW).', 'Light evening. Leave overflow for the weekend.']
 };
 
 /* neg = slow negative, max = max test. Plank and hold values are seconds. */
@@ -130,40 +131,104 @@ const PLAN = [
   mk(['max', 10, 10], ['max', 3, 3], rep(3, 15), 90, { pushText: 'MAX TEST + 2 x 10', pullText: 'MAX TEST + 2 x 3' })
 ];
 const SESSIONS = [
-  { id: 'P', name: 'UPPER PUSH', focus: 'Chest / delts / triceps', note: 'Mon/Fri noon; skip Wed lab 6-9 PM.', order: ['push', 'incline', 'dip', 'raise', 'drop'] },
-  { id: 'R', name: 'UPPER PULL', focus: 'Back / rear delts / biceps', note: 'Rest a day before climbing.', order: ['pull', 'row', 'lat', 'curl', 'face'], optional: 'face' },
-  { id: 'L', name: 'LEGS & CORE', focus: 'Lower / posterior / abs', note: 'Fits weekends or Fri after class.', order: ['squat', 'rdl', 'extension', 'core', 'calf'], optional: 'calf' },
-  { id: 'H', name: 'HOME / EXPRESS', focus: 'No gym / 15 lb DBs', note: 'Exam day or before Wed lab.', order: ['push', 'pull', 'ohp', 'plank'] }
+  { id: 'P', name: 'UPPER PUSH', focus: 'Chest, Shoulders & Triceps', note: 'Mon/Fri noon; skip Wed lab 6-9 PM.', order: ['push', 'incline', 'dip', 'raise', 'drop'] },
+  { id: 'R', name: 'UPPER PULL', focus: 'Back (Lats + Upper), Rear Shoulders & Biceps', note: 'Rest a day before climbing.', order: ['pull', 'row', 'lat', 'curl', 'face'], optional: 'face' },
+  { id: 'L', name: 'LEGS & CORE', focus: 'Quads, Hamstrings, Glutes, Calves & Abs', note: 'Fits weekends or Fri after class.', order: ['squat', 'rdl', 'extension', 'core', 'calf'], optional: 'calf' },
+  { id: 'H', name: 'HOME / EXPRESS', focus: 'Full Body: Chest, Back, Shoulders & Core', note: 'Exam day or before Wed lab.', order: ['push', 'pull', 'ohp', 'plank'] }
 ];
-const lift = (name, target, ...swaps) => ({ name, target, swaps });
+// The first muscle is the primary target. Keep saved exercise names stable for PR history.
+const move = (name, muscles, cue, gear, difficulty = 'SAME', shift = '', reason = '') =>
+  ({ name, muscles: muscles.split('/'), cue, gear, difficulty, shift, reason });
+const lift = (target, main, ...swaps) => ({ ...main, target, swaps });
+const overhead = move('Seated Barbell OHP', 'Shoulders/Triceps', 'Press straight up without arching your back.', 'BAR', 'HARDER', 'Same: Shoulders', 'Use the rack to add weight in small steps.');
+const step = move('Step-Ups', 'Glutes/Quads', 'Drive through the whole foot on the box.', 'BW', 'SAME', 'More: Glutes', 'No machine needed; train one leg at a time.');
+const weighted = move('Weighted Plank', 'Abs/Shoulders', 'Brace your belly and keep your hips level.', 'WEIGHT', 'HARDER', 'Same: Abs', 'Add resistance instead of holding longer.');
+const triceps = [
+  move('Overhead Cable Extension', 'Triceps', 'Keep elbows still and straighten your arms overhead.', 'CABLE', 'SAME', 'More: Long head of triceps', 'Train the back of your arms in a stretched position.'),
+  move('Close-Grip Bench', 'Triceps/Chest/Shoulders', 'Use a shoulder-width grip and keep elbows near your ribs.', 'BAR', 'HARDER', 'More: Chest', 'Use a bench to press a heavier load.')
+];
 const EXERCISES = {
-  incline: lift('Incline DB Press', '6-10', 'Barbell Incline Bench', 'Hammer Strength Incline Press', 'Flat DB Bench'),
-  push: lift('PUSH-UPS', '', 'Weighted Push-Ups', 'Assisted Dips', 'Full Dips'),
-  dip: lift('Weighted / Machine Dip', '8-10', 'Cybex Chest Press', 'Flat DB Press', 'Pec Deck'),
-  raise: lift('Cable Lateral Raise', '12-15', 'DB Lateral Raise', 'Machine Lateral Raise'),
-  drop: lift('Mechanical Drop Set', '10-12', 'Tricep Rope Pushdown', 'Overhead Cable Extension', 'Close-Grip Bench'),
-  pull: lift('PULL-UPS', '', 'Assisted Pull-Up Machine', 'Weighted Chin-Ups'),
-  row: lift('Chest-Supported / Hammer Strength Row', '6-10', 'Seated Cable Row', 'Barbell Bent-Over Row'),
-  lat: lift('Lat Pulldown', '8-12', 'Single-Arm Cable Pulldown', 'Straight-Arm Pulldown'),
-  face: lift('Cable Face Pulls', '12-15', 'Rear Delt Pec Deck', 'Band Pull-Aparts'),
-  curl: lift('Incline DB Curls', '10-12', 'Cable Curl', 'EZ-Bar Curl'),
-  squat: lift('Barbell Rack Squat', '6-8', 'Hack Squat', 'Cybex Leg Press', 'Bulgarian Split Squat'),
-  rdl: lift('Romanian Deadlift', '8-10', 'Seated Leg Curl', 'Lying Leg Curl', 'DB RDL'),
-  extension: lift('Leg Extension / Walking Lunge', '10-12', 'Leg Press', 'Step-Ups'),
-  calf: lift('Standing / Seated Calf Raise', '12-15', 'Leg Press Calf Press', 'DB Calf Raise'),
-  core: lift('Hanging Knee / Leg Raise', '10-15', 'Cable Crunch', 'Progressive Plank', 'Weighted Plank'),
+  incline: lift('6-10', move('Incline DB Press', 'Upper Chest/Shoulders/Triceps', 'Build upper chest. Lower slowly to chest level.', 'DB'),
+    move('Barbell Incline Bench', 'Upper Chest/Shoulders/Triceps', 'Lower the bar toward your upper chest.', 'BAR', 'SAME', 'Same: Upper chest', 'Use one bar when the dumbbells are taken.'),
+    move('Hammer Strength Incline Press', 'Upper Chest/Shoulders/Triceps', 'Press up with your back against the pad.', 'MACHINE', 'EASIER', 'Same: Upper chest', 'Guided handles take care of balance.'),
+    move('Flat DB Bench', 'Chest/Triceps/Shoulders', 'Lower beside your chest, then press straight up.', 'DB', 'SAME', 'More: Mid chest', 'Use a flat bench if inclines are busy.')),
+  push: lift('', move('PUSH-UPS', 'Chest/Shoulders/Triceps', 'Build pressing strength. Lower your body in one line.', 'BW'),
+    move('Weighted Push-Ups', 'Chest/Shoulders/Triceps', 'Brace your middle and lower with control.', 'BW + LOAD', 'HARDER', 'Same: Chest', 'Add a vest when regular reps feel easy.'),
+    move('Assisted Dips', 'Triceps/Chest', 'Keep shoulders down and bend elbows comfortably.', 'MACHINE', 'EASIER', 'More: Triceps', 'Adjust the assistance to build clean reps.'),
+    move('Full Dips', 'Triceps/Chest/Shoulders', 'Press the bars down without shrugging.', 'BW', 'HARDER', 'More: Triceps', 'Lift your full weight at a dip station.')),
+  dip: lift('8-10', move('Weighted / Machine Dip', 'Triceps/Chest/Shoulders', 'Work the backs of your arms. Keep shoulders down.', 'DIP STATION'),
+    move('Cybex Chest Press', 'Chest/Triceps', 'Set handles at chest height and press forward.', 'MACHINE', 'EASIER', 'More: Chest', 'A supported seat makes it easier to stabilize.'),
+    move('Flat DB Press', 'Chest/Triceps/Shoulders', 'Press both weights evenly over your chest.', 'DB', 'SAME', 'More: Chest', 'Choose your own grip instead of fixed bars.'),
+    move('Pec Deck', 'Chest', 'Bring your arms together like a wide hug.', 'MACHINE', 'EASIER', 'More: Chest', 'Rest tired triceps while working chest.')),
+  raise: lift('12-15', move('Cable Lateral Raise', 'Side Shoulders', 'Build shoulder width. Control the drop.', 'CABLE'),
+    move('DB Lateral Raise', 'Side Shoulders', 'Lift out to the sides without swinging.', 'DB', 'SAME', 'Same: Side shoulders', 'Skip the cable line.'),
+    move('Machine Lateral Raise', 'Side Shoulders', 'Lead with elbows and keep your neck relaxed.', 'MACHINE', 'EASIER', 'Same: Side shoulders', 'Pads guide both arms together.')),
+  drop: lift('10-12', move('Mechanical Drop Set', 'Triceps/Chest/Shoulders', 'Finish your pressing muscles with easier steps as you tire.', 'BW'),
+    move('Tricep Rope Pushdown', 'Triceps', 'Pin elbows to your sides and press the rope down.', 'CABLE', 'EASIER', 'More: Triceps', 'Adjust the load without doing more push-ups.'), ...triceps),
+  pull: lift('', move('PULL-UPS', 'Lats/Biceps/Upper Back', 'Build a wider back. Pull chest toward bar, lower slowly.', 'BW'),
+    move('Assisted Pull-Up Machine', 'Lats/Biceps', 'Drive elbows down and lower slowly.', 'MACHINE', 'EASIER', 'Same: Lats', 'Extra support helps build full reps.'),
+    move('Weighted Chin-Ups', 'Lats/Biceps', 'Use palms facing you and avoid swinging.', 'BW + LOAD', 'HARDER', 'More: Biceps', 'Add weight once strict reps feel easy.')),
+  row: lift('6-10', move('Chest-Supported / Hammer Strength Row', 'Upper Back/Lats/Biceps', 'Build upper back. Pull elbows back without rocking.', 'MACHINE'),
+    move('Seated Cable Row', 'Upper Back/Lats/Biceps', 'Pull toward your ribs with a tall chest.', 'CABLE', 'SAME', 'Same: Upper back', 'Choose a comfortable handle and grip.'),
+    move('Barbell Bent-Over Row', 'Upper Back/Lats/Abs', 'Hinge at the hips and pull to your ribs.', 'BAR', 'HARDER', 'More: Core', 'Train your trunk to hold you steady.')),
+  lat: lift('8-12', move('Lat Pulldown', 'Lats/Biceps', 'Work the sides of your back. Pull elbows toward hips.', 'CABLE'),
+    move('Single-Arm Cable Pulldown', 'Lats/Biceps', 'Pull one elbow down toward your pocket.', 'CABLE', 'SAME', 'Same: Lats', 'Give each side its own set.'),
+    move('Straight-Arm Pulldown', 'Lats', 'Sweep the bar toward your thighs with soft elbows.', 'CABLE', 'SAME', 'More: Lats', 'Keep tired biceps out of the movement.')),
+  face: lift('12-15', move('Cable Face Pulls', 'Rear Shoulders/Upper Back', 'Train the backs of your shoulders. Pull toward eye level.', 'CABLE'),
+    { ...move('Rear Delt Pec Deck', 'Rear Shoulders/Upper Back', 'Open arms wide with your chest on the pad.', 'MACHINE', 'EASIER', 'Same: Rear shoulders', 'Chest support keeps you from swinging.'), display: 'Rear Shoulder Pec Deck' },
+    move('Band Pull-Aparts', 'Rear Shoulders/Upper Back', 'Pull the band apart at chest height.', 'BAND', 'EASIER', 'Same: Rear shoulders', 'No cable station needed.')),
+  curl: lift('10-12', move('Incline DB Curls', 'Biceps', 'Build the front of your arms. Keep elbows still.', 'DB'),
+    move('Cable Curl', 'Biceps', 'Curl without leaning back.', 'CABLE', 'SAME', 'Same: Biceps', 'Keep tension through the whole curl.'),
+    move('EZ-Bar Curl', 'Biceps/Forearms', 'Keep wrists straight on the angled grips.', 'BAR', 'SAME', 'More: Forearms', 'Angled grips may feel easier on your wrists.')),
+  squat: lift('6-8', move('Barbell Rack Squat', 'Quads/Glutes/Abs', 'Build thighs and hips. Keep your whole foot planted.', 'BAR'),
+    move('Hack Squat', 'Quads/Glutes', 'Keep your back on the pad as knees bend.', 'MACHINE', 'EASIER', 'More: Quads', 'The sled guides your path.'),
+    move('Cybex Leg Press', 'Quads/Glutes', 'Press through both feet and keep hips down.', 'MACHINE', 'EASIER', 'Same: Quads', 'No rack or bar on your shoulders.'),
+    move('Bulgarian Split Squat', 'Quads/Glutes', 'Lower straight down over the front foot.', 'DB', 'HARDER', 'More: Glutes', 'Challenge one leg and your balance.')),
+  rdl: lift('8-10', move('Romanian Deadlift', 'Hamstrings/Glutes', 'Work the backs of your thighs. Push hips back, bar close.', 'BAR'),
+    move('Seated Leg Curl', 'Hamstrings', 'Pull heels down while keeping hips seated.', 'MACHINE', 'EASIER', 'More: Hamstrings', 'Rest your lower back between heavy lifts.'),
+    move('Lying Leg Curl', 'Hamstrings', 'Curl heels up without lifting your hips.', 'MACHINE', 'EASIER', 'More: Hamstrings', 'Isolate the backs of your thighs without gripping weights.'),
+    move('DB RDL', 'Hamstrings/Glutes', 'Slide the weights down your thighs as hips move back.', 'DB', 'SAME', 'Same: Hamstrings', 'Use a lighter pair without a barbell.')),
+  extension: lift('10-12', move('Leg Extension / Walking Lunge', 'Quads/Glutes', 'Train the fronts of your thighs. Control each bend.', 'MACHINE / BW'),
+    move('Leg Press', 'Quads/Glutes', 'Bend your knees slowly, then press evenly.', 'MACHINE', 'SAME', 'More: Glutes', 'Use both legs together with back support.'), step),
+  calf: lift('12-15', move('Standing / Seated Calf Raise', 'Calves', 'Build lower legs. Rise onto toes and lower slowly.', 'MACHINE'),
+    move('Leg Press Calf Press', 'Calves', 'Move at the ankles, keeping knees soft.', 'MACHINE', 'SAME', 'Same: Calves', 'Stay on the leg press instead of switching stations.'),
+    move('DB Calf Raise', 'Calves', 'Rise evenly on both feet and pause at the top.', 'DB', 'SAME', 'Same: Calves', 'No calf machine needed.')),
+  core: lift('10-15', move('Hanging Knee / Leg Raise', 'Abs/Hip Flexors', 'Train lower abs. Curl hips up without swinging.', 'BW'),
+    move('Cable Crunch', 'Abs', 'Curl ribs toward hips rather than pulling with arms.', 'CABLE', 'SAME', 'Same: Abs', 'Load your abs without hanging.'),
+    move('Progressive Plank', 'Abs/Shoulders', 'Keep hips level and breathe as you brace.', 'BW', 'EASIER', 'Same: Abs', 'Start with short holds if grip is tired.'), weighted),
   // Keep partially logged v1.1 workouts finishable with their original movements.
-  press: lift('Machine / DB Overhead Press', '8-10', 'Seated Barbell OHP', 'Cable Shoulder Press'),
-  rope: lift('Tricep Rope Pushdown', '10-12', 'Overhead Cable Extension', 'Close-Grip Bench'),
-  legs: lift('Seated Leg Curl / Walking Lunges', '10-12', 'Leg Extension Machine', 'Step-Ups'),
-  ohp: lift('DB Overhead Press', '', 'Machine Shoulder Press', 'Seated Barbell OHP'),
-  plank: lift('Plank', '', 'Weighted Plank', 'Side Plank')
+  press: lift('8-10', move('Machine / DB Overhead Press', 'Shoulders/Triceps', 'Press overhead with ribs down.', 'DB / MACHINE'), overhead,
+    move('Cable Shoulder Press', 'Shoulders/Triceps', 'Press up slowly without leaning back.', 'CABLE', 'SAME', 'Same: Shoulders', 'Change the handle angle for comfort.')),
+  rope: lift('10-12', move('Tricep Rope Pushdown', 'Triceps', 'Train the backs of your arms. Keep elbows tucked.', 'CABLE'), ...triceps),
+  legs: lift('10-12', move('Seated Leg Curl / Walking Lunges', 'Hamstrings/Glutes/Quads', 'Train your thighs with slow knee bends.', 'MACHINE / BW'),
+    move('Leg Extension Machine', 'Quads', 'Straighten your legs without kicking.', 'MACHINE', 'EASIER', 'More: Quads', 'Focus on the fronts of your thighs.'), step),
+  ohp: lift('', move('DB Overhead Press', 'Shoulders/Triceps', 'Build shoulders. Press up with ribs down.', 'DB'),
+    move('Machine Shoulder Press', 'Shoulders/Triceps', 'Keep your back supported and press overhead.', 'MACHINE', 'EASIER', 'Same: Shoulders', 'Guided handles reduce the balance challenge.'), overhead),
+  plank: lift('', move('Plank', 'Abs/Shoulders', 'Strengthen your middle. Stay straight and breathe.', 'BW'), weighted,
+    move('Side Plank', 'Side Abs/Shoulders', 'Stack your hips and keep your body straight.', 'BW', 'HARDER', 'More: Side abs', 'Train each side to resist bending.'))
+};
+const hold = (name, seconds, cue, perSide = true) => ({ name, seconds, cue, perSide });
+const chest = hold('Doorway Chest Stretch', 45, 'Rest your forearm on the frame and gently turn away.');
+const hip = hold('Kneeling Hip-Flexor / Couch Stretch', 45, 'Kneel on one knee, tuck hips under and ease forward.');
+const hamstring = hold('Seated / Standing Hamstring Stretch', 45, 'Extend one heel and tip forward from the hips with a soft knee.');
+const STRETCHES = {
+  P: { minutes: 5, focus: 'Shoulders & Chest', moves: [chest,
+    hold('Overhead Tricep Stretch', 30, 'Reach behind your head and gently guide the elbow back.'),
+    { ...hold('Shoulder Pass-Through / Pull-Apart', 30, 'Hold a towel wide and slowly lift it overhead within a comfortable range.', false), reps: 10 }] },
+  R: { minutes: 5, focus: 'Lats, Upper Back & Shoulders', moves: [
+    hold('Dead Hang / Passive Bar Hang', 45, 'Hold the bar with feet supported as needed. Relax into a gentle stretch.', false),
+    hold('Thread-the-Needle Upper Back Twist', 40, 'From hands and knees, slide one arm under the other and turn gently.'),
+    hold('Wall Bicep / Chest Opener', 35, 'Place a palm on the wall behind you and turn your chest away.')] },
+  L: { minutes: 7, focus: 'Hips, Hamstrings & Ankles', moves: [hip, hamstring,
+    hold('Figure-4 / Pigeon Glute Stretch', 45, 'Lie back, cross one ankle over the other knee and draw the thigh in.'),
+    hold('Wall Calf & Knee-to-Wall Ankle Stretch', 35, 'Keep heel down and gently bend the knee toward the wall.')] },
+  H: { minutes: 4, focus: 'Full Body', moves: [chest, hip, { ...hamstring, name: 'Hamstring Fold' }].map(m => ({ ...m, seconds: 30 })) }
 };
 const BASELINE = { push: 12, pull: 3 };
 const ACTIVITIES = {
   run: ['WARMUP / COOLDOWN', 'FULL RUN', 'NIGHT / FUN RUN', 'RUN CLUB'],
   climb: ['SRC', 'GYM', 'OUTDOOR'],
-  sport: ['Tennis', 'Basketball', 'Badminton', 'Hike', 'Swim', 'Pickup Lift', 'Sports w/ Friends', 'Custom']
+  sport: ['Tennis', 'Basketball', 'Badminton', 'Hike', 'Swim', 'Pickup Lift', 'Sports w/ Friends', 'Custom', 'Core & Stretch']
 };
 
 const once = (short, title, icon) => ({ type: 'once', short, title, icon });
@@ -207,5 +272,5 @@ const SHOP = [
 ];
 const TILE_ICONS = ['star', 'shoe', 'tent', 'scroll', 'pullbar', 'dumbbell', 'chalk', 'russian', 'phys130b', 'phys135b', 'chem', 'bookIcon', 'gear', 'coin', 'heart', 'potion', 'crown', 'lantern'];
 
-window.QDATA = { QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, CLASSES, MEETINGS, WINDOWS, PLAN, SESSIONS, EXERCISES, BASELINE, ACTIVITIES, BINGO, SHOP, TILE_ICONS };
+window.QDATA = { QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, CLASSES, MEETINGS, WINDOWS, PLAN, SESSIONS, EXERCISES, STRETCHES, BASELINE, ACTIVITIES, BINGO, SHOP, TILE_ICONS };
 })();

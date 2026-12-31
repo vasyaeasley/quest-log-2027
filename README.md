@@ -2,7 +2,7 @@
 
 A pixel-RPG quest log for UCR Winter 2027: rotating daily quests, a coursework queue, a 10-week hybrid strength plan, a Bingo card and weekly bosses. It is an offline-ready web app in plain HTML, CSS and JavaScript, with no build step and no libraries.
 
-**v1.3.0** adds optional GitHub Gist sync, the Winter Day Compass and a two-column layout with top navigation at 960px and wider. Phones keep the single column, safe areas and bottom navigation. The save key (`quest2027_rpg_v2`) and schema (2) are unchanged. Finish an in-progress v1.1 workout with its original sets; repeating it starts the new plan. Older A/B/C circuits are still accessible under Home / Express for their original week.
+**v1.3.1** adds muscle guides, clearer exercise swaps, optional mobility bonuses and live gym suggestions in the Day Compass. Phones keep the single column, safe areas and bottom navigation; screens at least 960px wide use two columns and top navigation. The save key (`quest2027_rpg_v2`) and schema (2) are unchanged. Finish an in-progress v1.1 workout with its original sets; repeating it starts the new plan. Older A/B/C circuits are still accessible under Home / Express for their original week.
 
 ## Run it locally
 
@@ -68,11 +68,15 @@ Tap **Next Up** in Camp for today's timeline. **Settings > Class Schedule** edit
 
 **Up Next** rotates Upper Push → Upper Pull → Legs & Core. Pick any split on any day. Going out of order or doing Home / Express pays in full and leaves the recommendation in place.
 
+The Day Compass shows the queued muscle groups on Monday, Wednesday, Friday and weekends. Thursday evening suggests optional core and stretching instead. **Muscle Guide** groups the selected lifts by muscle; solid tags mark the main target and muted ones show supporting muscles. **Swap** compares equipment, difficulty and muscle emphasis. Custom exercises keep the original slot's intended targets.
+
 Gym sessions use two hard working sets per lift, with exercise-specific reps in reserve (RIR). Tap the set badge for warm-up and rest guidance. Push-ups and pull-ups keep their 10-week progressions. The push finisher is one continuous drop set, or swap to two sets of pushdowns. Face pulls and calf raises are optional.
 
 Tap an exercise for individual sets, or check the whole block. Enter actual pounds and reps for estimated one-rep max (Epley) and session volume records. Gray numbers are last session's values, not logged sets. Use seconds for planks. Swapping a lift resets only that exercise's current sets.
 
-A split earns 55 XP, 50 damage and 12 gold. Pair it with any run, climb or sport in either order for one daily hybrid bonus. Two warmups, one full run, one climb and two sports pay out each day. Further runs earn 10 XP; all entries count in Stats. A run, climb or 20+ minute sport qualifies as movement for the campfire. Undo an unbanked activity the same day from Train or Camp's activity picker.
+A split earns 55 XP, 50 damage and 12 gold. **Stretch & Mobility** is optional. Check every stretch and finish that session, in either order on the same game day, for 10 bonus XP, 5 damage and 2 gold once that day. Normal curse and boss limits apply. **Start Hold** uses the rest timer; restart it for the other side. Uncheck a stretch to undo the bonus before banking it.
+
+Pair a workout with any run, climb or sport in either order for one daily hybrid bonus. Two warmups, one full run, one climb and two sports pay out each day. Further runs earn 10 XP; all entries count in Stats. A run, climb or 20+ minute sport qualifies as movement for the campfire. **Core & Stretch (15 min)** also qualifies: it logs one light wildcard, not a workout or finisher. Undo an unbanked activity the same day from Train or Camp's activity picker.
 
 ## Make it yours
 

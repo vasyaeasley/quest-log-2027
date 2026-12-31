@@ -219,6 +219,32 @@ test('a campfire saved on the Mac overrides a stale offline miss, retaining new 
   for (const k of ['level', 'xp', 'hp', 'streak', 'cursed', 'soul']) assert.equal(result.hero[k], banked.hero[k]);
 });
 
+test('Gist merges independent holds and counts the same daily stretch reward only once', () => {
+  use();
+  for (const e of QDATA.SESSIONS[0].order) E.toggleExercise(1, 'P', e);
+  E.finishSession(1, 'P');
+  const base = copy();
+  E.toggleStretch(1, 'P', 0);
+  const left = copy();
+  E.toggleStretch(1, 'P', 1); E.toggleStretch(1, 'P', 2);
+  const paid = copy();
+  use(device(base));
+  E.toggleStretch(1, 'P', 1);
+  const mixed = E.normalize(Q.merge(left, copy(), base), day);
+  assert.ok(mixed.days[day].stretches['W1-P-0'].done && mixed.days[day].stretches['W1-P-1'].done);
+  E.toggleStretch(1, 'P', 0); E.toggleStretch(1, 'P', 2);
+  const merged = Q.merge(paid, copy(), base);
+  assert.equal(merged.hero.loose, paid.hero.loose);
+  assert.equal(merged.hero.gold, paid.hero.gold);
+  assert.equal(merged.days[day].stretchBonus.key, 'W1-P');
+  assert.equal(merged.days[day].hits.filter(h => h.label === 'STRETCH & MOBILITY').length, 1);
+  use(device(merged));
+  E.toggleStretch(1, 'P', 1);
+  const undone = Q.merge(copy(), merged, merged);
+  assert.equal(undone.days[day].stretchBonus, null);
+  assert.equal(undone.hero.loose, base.hero.loose);
+});
+
 test('Winter Compass follows the seven daily routes, Wednesday Zoom, MLK and the 4 AM boundary', () => {
   use();
   const unchanged = copy();
@@ -229,9 +255,18 @@ test('Winter Compass follows the seven daily routes, Wednesday Zoom, MLK and the
   const notes = [/SRC Gym/, /Running Club/, /No extra studying/, /zero guilt/, /Mechanics/, /rest/, /rest/];
   expected.forEach((windows, i) => {
     const { route } = E.compass(E.addDays('2027-01-04', i));
+    assert.equal(route.some(x => x.zoom || /zoom/i.test(x.note)), i === 2);
     assert.deepEqual(route.filter(x => !x.cid).map(x => [x.start, x.end]), windows);
     assert.match(route.map(x => x.note).join(' '), notes[i]);
   });
+  const wed = E.compass(day).route.map(x => x.note).join(' ');
+  const thu = E.compass('2027-01-07', new Date(2027, 0, 7, 10, 45));
+  const thursday = thu.route.map(x => x.note).join(' ');
+  assert.match(wed, /ESCAPE ROOM.*SRC Gym/);
+  assert.doesNotMatch(wed, /Low energy|Shoulder\/Leg Stretching/);
+  assert.match(thursday, /Low energy.*Core & Shoulder\/Leg Stretching/);
+  assert.doesNotMatch(thursday, /ESCAPE ROOM|Zoom|Stacked night|SRC Gym/i);
+  assert.equal(thu.nudge, false);
   const at = (h, m) => E.compass(day, new Date(2027, 0, 6, h, m));
   assert.ok(at(10, 30).current.zoom && at(10, 30).nudge);
   assert.ok(!at(10, 29).nudge && at(11, 19).nudge && !at(11, 21).nudge);
