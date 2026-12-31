@@ -271,15 +271,42 @@ const BINGO = [
   count('PC CLOSED', 'Finish 50 study sessions in Living Room Mode', 50, 'potion')
 ];
 
+const FLOORS = [
+  [1, 'Stone Outpost'], [3, 'Meadow Gate'], [5, 'Misty Pine Forest'], [8, 'Blossom Terrace'],
+  [11, 'Floating Lake Shrine'], [14, 'Starfall Ridge'], [18, 'Apex Sky Sanctuary']
+].map(([level, name], i) => ({ level, name, id: i + 1 }));
+const floorAt = level => FLOORS.filter(f => level >= f.level).length;
+const decor = (id, name, cost, slot, category, desc) => ({ id, name, cost, slot, category, desc, icon: 'san_' + id });
 const SHOP = [
   { id: 'tonic', name: 'Health Tonic', icon: 'potion', cost: 100, desc: 'Restores 35 HP.' },
   { id: 'shield', name: 'Emergency Defer Shield', icon: 'shield', cost: 220, desc: 'One extra Shield. Hold up to 4 total.' },
   { id: 'ward', name: 'Soul Ward', icon: 'lantern', cost: 300, desc: 'Absorbs one missed day automatically: no HP or streak loss.' },
   { id: 'tint-cyan', name: 'Cyan Soulfire', icon: 'flame_cyan', cost: 150, tint: 'cyan', desc: 'Flame and camp banner tint.' },
   { id: 'tint-emerald', name: 'Emerald Flame', icon: 'flame_emerald', cost: 200, tint: 'emerald', desc: 'Flame and camp banner tint.' },
-  { id: 'tint-ruby', name: 'Blood-Ruby Torch', icon: 'flame_ruby', cost: 250, tint: 'ruby', desc: 'Flame and camp banner tint.' }
+  { id: 'tint-ruby', name: 'Blood-Ruby Torch', icon: 'flame_ruby', cost: 250, tint: 'ruby', desc: 'Flame and camp banner tint.' },
+  { id: 'tint-violet', name: 'Astral Violet Pyre', icon: 'flame_violet', cost: 320, tint: 'violet', desc: 'Star-bright violet fire.' },
+  decor('tent', 'Canvas Tent', 180, 'shelter', 'CAMP', 'Warm canvas by the fire.'),
+  decor('canopy', 'Study Canopy', 280, 'shelter', 'CAMP', 'An awning and a glowing book crate.'),
+  decor('timber', 'Timber Shelter', 320, 'shelter', 'CAMP', 'An A-frame porch.'),
+  decor('rug', 'Rug & Log Bench', 90, 'ground', 'CAMP', 'Woven wool and a log seat.'),
+  decor('stone', 'Stone Lantern', 140, 'ground', 'CAMP', 'A mossy garden light.'),
+  decor('paper', 'Paper Lanterns', 120, 'overhead', 'CAMP', 'Swaying strings of light.'),
+  decor('chimes', 'Starlight Chimes', 130, 'overhead', 'CAMP', 'Hanging star talismans.'),
+  decor('butterflies', 'Meadow Butterflies', 80, 'butterflies', 'LIFE', 'A flutter of jewel wings.'),
+  decor('fireflies', 'Golden Fireflies', 110, 'fireflies', 'LIFE', 'Soft drifting lights.'),
+  decor('cat', 'Sleepy Orange Cat', 240, 'pet', 'PETS', 'A tabby naps by the fire.'),
+  decor('owl', 'Clockwork Owl', 260, 'pet', 'PETS', 'A brass sentinel with cyan eyes.'),
+  decor('fox', 'Snow Fox Pup', 300, 'pet', 'PETS', 'A snow-white traveling friend.'),
+  decor('wisp', 'Flame Wisp', 350, 'pet', 'PETS', 'A tiny orbiting spirit.'),
+  decor('tea', 'Cast-Iron Tea Set', 95, 'props', 'PROPS', 'Tea for two.'),
+  decor('bonsai', 'Potted Bonsai', 120, 'props', 'PROPS', 'A sculpted miniature pine.'),
+  decor('rack', 'Training Rack', 160, 'props', 'PROPS', 'Dumbbells and chalk.'),
+  decor('scope', 'Brass Telescope', 220, 'props', 'PROPS', 'Watch the stars.')
 ];
+const COSMETICS = SHOP.filter(it => it.slot || it.tint);
+for (const it of COSMETICS) if (it.tint) { it.slot = 'flame'; it.category = 'FLAMES'; }
+const SLOTS = [...new Set(COSMETICS.map(it => it.slot))];
 const TILE_ICONS = ['star', 'shoe', 'tent', 'scroll', 'pullbar', 'dumbbell', 'chalk', 'russian', 'phys130b', 'phys135b', 'chem', 'bookIcon', 'gear', 'coin', 'heart', 'potion', 'crown', 'lantern'];
 
-window.QDATA = { QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, WEEKEND, CLASSES, MEETINGS, WINDOWS, PLAN, SESSIONS, EXERCISES, STRETCHES, BASELINE, ACTIVITIES, BINGO, SHOP, TILE_ICONS };
+window.QDATA = { QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, WEEKEND, CLASSES, MEETINGS, WINDOWS, PLAN, SESSIONS, EXERCISES, STRETCHES, BASELINE, ACTIVITIES, BINGO, SHOP, COSMETICS, SLOTS, FLOORS, floorAt, TILE_ICONS };
 })();

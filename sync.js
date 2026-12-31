@@ -43,7 +43,8 @@ function restoreMetadata(s, raw) {
     const byId = new Map(source.filter(Boolean).map(x => [x.id, x]));
     for (const x of items) copy(x, byId.get(x.id));
   };
-  for (const k of ['settings', 'schedule', 'topics', 'shop', 'hero']) copy(s[k], raw[k]);
+  for (const k of ['settings', 'schedule', 'topics', 'shop', 'hero', 'tower']) copy(s[k], raw[k]);
+  for (const slot of window.QDATA.SLOTS) copy(s.shop.equipped[slot], raw.shop?.equipped?.[slot] || (slot === 'flame' && raw.shop));
   for (const key of Object.keys(s.settings.weekend)) copy(s.settings.weekend[key], raw.settings?.weekend?.[key]);
   copy(s.bingo.focus, raw.bingo?.focus);
   s.bingo.tiles.forEach((tile, i) => copy(tile, raw.bingo?.tiles?.[i]));
@@ -102,7 +103,8 @@ function track(s, previous, now = Date.now()) {
   }
   for (const key of before.keys()) mark(key);
   const touch = (x, old) => { if (!same(x, old)) x.u = time; };
-  for (const k of ['schedule', 'topics', 'shop', 'hero']) touch(s[k], previous[k]);
+  for (const k of ['schedule', 'topics', 'shop', 'hero', 'tower']) touch(s[k], previous[k]);
+  for (const slot of window.QDATA.SLOTS) touch(s.shop.equipped[slot], previous.shop.equipped[slot]);
   for (const key of Object.keys(s.settings.weekend)) touch(s.settings.weekend[key], previous.settings.weekend[key]);
   if (!same({ ...s.settings, weekend: null }, { ...previous.settings, weekend: null })) s.settings.u = time;
   for (const [date, day] of Object.entries(s.days)) touch(day, previous.days[date]);
@@ -191,7 +193,13 @@ function merge(local, remote, base) {
     out.nextGym = (a.workoutLog.some(w => w.id === lastGym.id) ? a : b).nextGym;
   }
   const choose = (x, y, prev) => same(x, prev) ? y : same(y, prev) ? x : newer(x, y);
-  for (const k of ['schedule', 'topics', 'shop']) out[k] = choose(a[k], b[k], base?.[k]);
+  for (const k of ['schedule', 'topics']) out[k] = choose(a[k], b[k], base?.[k]);
+  out.shop = clone(choose(a.shop, b.shop, base?.shop));
+  for (const slot of window.QDATA.SLOTS) {
+    out.shop.equipped[slot] = choose(a.shop.equipped[slot], b.shop.equipped[slot], base?.shop.equipped?.[slot]);
+  }
+  out.shop.tint = out.shop.equipped.flame.ids[0] || 'amber';
+  out.tower = { ...choose(a.tower, b.tower, base?.tower), unlocked: Math.max(a.tower.unlocked, b.tower.unlocked) };
   const general = settings => ({ ...settings, weekend: null });
   out.settings = choose(general(a.settings), general(b.settings), base && general(base.settings));
   out.settings.weekend = {};
@@ -297,6 +305,12 @@ function merge(local, remote, base) {
     let progress = delta(banked(a.hero), banked(b.hero), banked(base.hero));
     if (bothBanked) progress = Math.max(0, progress - Math.round(base.hero.loose * (out.days[a.lastDay]?.recap?.mult || 1)));
     for (const k of ['gold', 'loose']) h[k] = delta(a.hero[k], b.hero[k], base.hero[k]);
+    // A permanent unlock bought offline on both devices only costs gold once.
+    const duplicate = window.QDATA.COSMETICS.filter(it => {
+      const id = it.tint || it.id;
+      return !base.shop.owned.includes(id) && a.shop.owned.includes(id) && b.shop.owned.includes(id);
+    });
+    if (duplicate.length) h.gold = Math.max(0, a.hero.gold + b.hero.gold - base.hero.gold + duplicate.reduce((n, it) => n + it.cost, 0));
     for (const k in out.cat) out.cat[k] = delta(a.cat[k], b.cat[k], base.cat[k]);
     // A class or quest completed independently on both devices still pays only once.
     const left = records(a), right = records(b), before = records(base);
@@ -320,6 +334,8 @@ function merge(local, remote, base) {
     for (const k in out.cat) out.cat[k] = Math.max(a.cat[k], b.cat[k]);
   }
   maxFields(h, a.hero, b.hero, ['best', 'life', 'saves']);
+  const floor = window.QDATA.floorAt(h.level);
+  if (floor > out.tower.unlocked) out.tower = { floor, unlocked: floor, u: out.syncMeta.updatedAt };
   return out;
 }
 

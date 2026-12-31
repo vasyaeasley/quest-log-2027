@@ -23,6 +23,27 @@ function use(storage = device()) {
 const copy = () => JSON.parse(E.exportJSON()).state;
 const run = () => E.logActivity({ kind: 'run', type: 'FULL RUN', miles: 3.1 });
 
+test('Gist preserves the highest floor, latest teleport and independent slots; duplicate purchases cost once', () => {
+  use(device({ hero: { level: 11, gold: 1200 } }));
+  const base = copy();
+  E.buy('cat'); E.buy('paper'); E.teleport(3);
+  const a = Q.readFile(Q.payload(copy()));
+  use(device(base));
+  E.S.syncMeta.updatedAt = a.syncMeta.updatedAt + 50;
+  E.buy('cat'); E.buy('tent'); E.buy('cat'); E.teleport(2);
+  const b = copy();
+  a.tower.unlocked = 6;
+  for (const merged of [Q.merge(a, b, base), Q.merge(b, a, base)]) {
+    use(device(merged));
+    assert.deepEqual([E.S.tower.unlocked, E.S.tower.floor], [6, 2]);
+    assert.deepEqual(E.S.shop.owned.slice().sort(), ['cat', 'paper', 'tent']);
+    assert.deepEqual(E.S.shop.equipped.pet.ids, []);
+    assert.deepEqual(E.S.shop.equipped.shelter.ids, ['tent']);
+    assert.deepEqual(E.S.shop.equipped.overhead.ids, ['paper']);
+    assert.equal(E.S.hero.gold, 1200 - 240 - 120 - 180);
+  }
+});
+
 test('standalone machine sets merge once by ID, without creating a workout or advancing the queue', () => {
   use();
   const base = copy();

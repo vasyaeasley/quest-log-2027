@@ -1,6 +1,6 @@
 /* QUEST LOG 2027 - offline-first service worker.
  * Bump VERSION on every deploy: that is what tells installed phones to update. */
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const PREFIX = 'questlog-'; /* github.io origins are shared, so only ever touch caches with this prefix */
 const SHELL = `${PREFIX}shell-${VERSION}`, FONTS = 'questlog-fonts-v2';
 const FILES = ['./', './index.html', './styles.css', './sprites.js', './audio.js', './data.js', './sync.js', './app.js', './manifest.json', './sw.js',

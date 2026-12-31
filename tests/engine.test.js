@@ -344,6 +344,48 @@ test('existing shared-sprite bosses and trophies migrate without resetting damag
   assert.deepEqual([E.S.trophies[0].sprite, E.S.trophies[0].day], ['serpent', '2027-02-10']);
 });
 
+test('old saves ascend by level, keep teleports after level loss and announce each new floor once', () => {
+  fresh({ hero: { level: 4 }, shop: { owned: ['ruby'], tint: 'ruby' } });
+  assert.equal(E.S.shop.tint, 'ruby');
+  assert.equal(E.S.tower.floor, 2);
+  assert.equal(E.teleport(3), false);
+  assert.ok(E.teleport(1));
+  E.today().saved = true;
+  E.S.hero.loose = [4, 5, 6, 7].reduce((sum, lv) => sum + E.need(lv), 0);
+  assert.deepEqual(E.lightCampfire().floors.map(f => f.id), [3, 4]);
+  assert.equal(E.S.tower.floor, 4);
+  E.S.hero.level = 7;
+  E.S.hero.cursed = true;
+  E.teleport(2);
+  E.load(start);
+  assert.equal(E.S.tower.unlocked, 4);
+  assert.equal(E.S.tower.floor, 2);
+  E.S.hero.loose = E.need(7);
+  assert.deepEqual(E.lightCampfire().floors, []);
+  assert.equal(E.S.tower.floor, 2);
+});
+
+test('Sanctuary slots replace, stack and remove without recharging or trusting unowned items', () => {
+  fresh({ hero: { gold: 8000 }, shop: { owned: ['cat', 'cat', 'unknown'], equipped: { pet: { ids: ['owl'] } } } });
+  assert.deepEqual(E.S.shop.equipped.pet.ids, []);
+  for (const it of QDATA.COSMETICS) E.buy(it.id);
+  E.load(start);
+  assert.equal(E.S.shop.owned.length, 21);
+  assert.equal(E.S.shop.tint, 'violet');
+  const gold = E.S.hero.gold;
+  assert.deepEqual(E.S.shop.equipped.props.ids, ['rack', 'scope']);
+  E.buy('cat'); E.buy('owl'); E.buy('tea'); E.buy('butterflies');
+  E.load(start);
+  const loadout = E.S.shop.equipped;
+  assert.deepEqual(loadout.pet.ids, ['owl']);
+  assert.deepEqual(loadout.props.ids, ['scope', 'tea']);
+  assert.deepEqual(loadout.butterflies.ids, []);
+  assert.deepEqual(loadout.fireflies.ids, ['fireflies']);
+  assert.equal(E.S.hero.gold, gold);
+  E.buy('tint-violet');
+  assert.equal(E.S.shop.tint, 'amber');
+});
+
 test('weekly bosses have distinct pixel silhouettes, not just different palette keys', () => {
   require('../sprites.js');
   assert.deepEqual(Sprites.problems, []);
@@ -353,4 +395,6 @@ test('weekly bosses have distinct pixel silhouettes, not just different palette 
     return alpha.join(',');
   });
   assert.equal(new Set(masks).size, 11);
+  const icons = QDATA.SHOP.map(it => Sprites.SPR[it.icon].rgba.join(','));
+  assert.equal(new Set(icons).size, icons.length);
 });
