@@ -139,6 +139,7 @@ test('penalty requires movement or learning plus two quests, reclaims soul only 
 
 test('only the recommended gym split advances the queue, including after reload', () => {
   fresh();
+  const gym = date => E.compass(date).route.find(x => !x.cid).note;
   function finish(id, week = 1) {
     const plan = QDATA.SESSIONS.find(s => s.id === id);
     for (const e of plan.order) if (e !== plan.optional) E.toggleExercise(week, id, e);
@@ -146,8 +147,10 @@ test('only the recommended gym split advances the queue, including after reload'
     assert.deepEqual([a.xp, a.dmg, a.gold, a.crit], [55, 50, 12, true]);
   }
   assert.equal(E.S.nextGym, 'P');
+  assert.match(gym('2027-01-04'), /Chest, Shoulders & Triceps/);
   finish('P');
   assert.equal(E.S.nextGym, 'R');
+  assert.match(gym('2027-01-06'), /Rear Shoulders & Biceps/);
   finish('R');
   assert.equal(E.S.nextGym, 'L');
   assert.equal(E.S.workoutLog.at(-1).lifts.length, 4);
@@ -155,8 +158,47 @@ test('only the recommended gym split advances the queue, including after reload'
   finish('H');
   E.load(start);
   assert.deepEqual([E.S.lastGym, E.S.nextGym], ['P', 'L']);
+  for (const d of ['2027-01-08', '2027-01-09', '2027-01-10']) assert.match(gym(d), /Hamstrings, Glutes/);
   finish('L');
   assert.deepEqual([E.S.lastGym, E.S.nextGym], ['L', 'P']);
+});
+
+test('stretch checks never gate workouts; one daily bonus before or after finish, undo until banked', () => {
+  fresh();
+  for (let i = 0; i < 3; i++) E.toggleStretch(1, 'P', i);
+  assert.equal(E.S.hero.loose, 0);
+  E.load(start);
+  const hp = E.bossAt().hp;
+  const result = workout();
+  assert.deepEqual([result.stretch.a.xp, result.stretch.a.dmg, result.stretch.a.gold], [10, 5, 2]);
+  assert.equal(E.bossAt().hp, hp - 55);
+  E.load(start);
+  E.toggleStretch(1, 'P', 1);
+  assert.deepEqual([E.S.hero.loose, E.S.hero.gold, E.bossAt().hp], [55, 12, hp - 50]);
+  assert.equal(E.toggleStretch(1, 'P', 1).bonus.a.xp, 10);
+  for (const e of Object.keys(E.session(1, 'H').sets)) E.toggleExercise(1, 'H', e);
+  assert.ok(E.finishSession(1, 'H'));
+  for (let i = 0; i < 3; i++) assert.equal(E.toggleStretch(1, 'H', i).bonus, null);
+  assert.equal(E.S.hero.loose, 120);
+  E.lightCampfire(); E.load(start);
+  assert.equal(E.toggleStretch(1, 'P', 0), null);
+  E.settle(E.addDays(start, 1));
+  assert.ok(E.repeatSession(1, 'P'));
+  assert.deepEqual(E.stretchState(1, 'P').checked, [false, false, false]);
+  assert.equal(workout().stretch, null);
+  E.toggleStretch(1, 'P', 0); E.toggleStretch(1, 'P', 1);
+  assert.equal(E.toggleStretch(1, 'P', 2).bonus.a.xp, 10);
+});
+
+test('15-minute light Core & Stretch counts for the save gate, not a workout or stretch bonus', () => {
+  fresh();
+  E.logActivity({ kind: 'sport', type: 'Core & Stretch', minutes: 15, intensity: 'Light' });
+  E.load(start);
+  assert.equal(E.gate().ok, true);
+  assert.equal(E.today().workouts, 0);
+  assert.equal(E.today().stretchBonus, null);
+  assert.equal(E.undoActivity(E.today().activities[0].id), true);
+  assert.equal(E.gate().ok, false);
 });
 
 test('gym set counts follow the selected finisher, without changing progressions or Home', () => {

@@ -50,6 +50,8 @@ function restoreMetadata(s, raw) {
   for (const [d, day] of Object.entries(s.days)) {
     const old = raw.days[d];
     copy(day, old);
+    if (day.stretchBonus) copy(day.stretchBonus, old.stretchBonus);
+    for (const [key, check] of Object.entries(day.stretches)) copy(check, old.stretches?.[key]);
     for (const [cid, l] of Object.entries(day.learn)) copy(l, old.learn?.[cid]);
     for (const k of ['activities', 'quests', 'hits']) copyList(day[k], old[k]);
   }
@@ -69,6 +71,8 @@ function records(s) {
     list(`quests:${date}`, d.quests, questId);
     list(`activities:${date}`, d.activities);
     list(`hits:${date}`, d.hits);
+    if (d.stretchBonus) map.set(`stretch:${date}`, d.stretchBonus);
+    for (const [key, check] of Object.entries(d.stretches)) map.set(`hold:${date}:${key}`, check);
     for (const [cid, l] of Object.entries(d.learn)) map.set(`learn:${date}:${cid}`, l);
   }
   return map;
@@ -192,6 +196,17 @@ function merge(local, remote, base) {
     const d = out.days[date] = { ...newer(l, r) };
     d.quests = union(`quests:${date}`, l?.quests, r?.quests, questId);
     d.activities = union(`activities:${date}`, l?.activities, r?.activities);
+    d.stretches = {};
+    for (const k of keys(l?.stretches, r?.stretches)) d.stretches[k] = newer(l?.stretches[k], r?.stretches[k]);
+    const bonuses = [l?.stretchBonus, r?.stretchBonus].filter(Boolean);
+    const bonus = bonuses.find(x => x.award.banked) || newer(l?.stretchBonus, r?.stretchBonus);
+    d.stretchBonus = bonus && (bonus.award.banked || !removed(`stretch:${date}`, bonus)) ? bonus : null;
+    for (const x of bonuses) {
+      if (x.award.hitId && x.award.hitId !== d.stretchBonus?.award.hitId) {
+        const key = `hits:${date}:${x.award.hitId}`;
+        tombstones[key] = new Date(out.syncMeta.updatedAt).toISOString();
+      }
+    }
     d.hits = union(`hits:${date}`, l?.hits, r?.hits).sort((x, y) => (y.u || 0) - (x.u || 0)).slice(0, 12);
     if (!l || !r) continue;
     orFields(d, l, r, ['saved', 'chest', 'made', 'rerolled']);
@@ -256,7 +271,7 @@ function merge(local, remote, base) {
     for (const [key, item] of records(out)) {
       if (!item.award || before.get(key)?.award || !left.get(key)?.award || !right.get(key)?.award) continue;
       const category = key.split(':')[0];
-      const cat = { quests: 'quest', learn: 'learn', activities: 'train', prs: 'train' }[category];
+      const cat = { quests: 'quest', learn: 'learn', activities: 'train', prs: 'train', stretch: 'train' }[category];
       if (!cat) continue;
       const l = left.get(key).award, r = right.get(key).award;
       const extra = item.award.hitId === l.hitId ? r : l;
