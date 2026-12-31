@@ -49,7 +49,7 @@ function fresh(today) {
     schedule: { phys130b: [2, 4, 5], phys135b: [1, 3, 4, 5], chem: [2, 3, 4], russian: [1, 2, 3, 4],
       blocks: D.MEETINGS.map(m => ({ ...m })), labels: Object.fromEntries(D.CLASSES.map(c => [c.id, c.code])) },
     topics: Object.fromEntries(D.CLASSES.map(c => [c.id, ''])), living: false,
-    bosses: {}, trophies: [], sessions: {}, workoutLog: [], prs: [], lastGym: '', nextGym: 'P',
+    bosses: {}, trophies: [], sessions: {}, workoutLog: [], machineLog: [], prs: [], lastGym: '', nextGym: 'P',
     bingo: { tiles: D.BINGO.map(mkTile), lines: [], focus: { week: '', ids: [] } },
     shop: { owned: [], tint: 'amber' }, timer: null,
     settings: { stakes: 'auto', week: 0, crt: false, reduced: false, muted: false, haptics: true, bedtime: '23:30', ambient: false, compassExpanded: false,
@@ -179,6 +179,9 @@ function normalize(raw, today) {
   }
   s.workoutLog = arr(raw.workoutLog).filter(w => w && isKey(w.d)).map((w, i) => ({ id: idOf(w.id || `w-${w.d}-${str(w.k, 8)}-${i}`), d: w.d, k: str(w.k, 8).replace(/[^\w-]/g, ''), xp: int(w.xp, 0),
     lifts: arr(w.lifts, 5).filter(Boolean).map(l => ({ name: str(l.name, 60), sets: normSets(l.sets), pr: !!l.pr })) }));
+  s.machineLog = arr(raw.machineLog).filter(m => m && isKey(m.d) && /^[\w@-]{1,40}$/.test(str(m.id, 41)) &&
+    str(m.name, 60).trim() && validMachineSet(m.lb, m.reps))
+    .map(m => ({ id: m.id, d: m.d, name: m.name.trim().slice(0, 60), lb: m.lb, reps: m.reps }));
   const previous = s.workoutLog.filter(w => /-[PRL]$/.test(w.k)).at(-1);
   s.lastGym = oneOf(raw.lastGym, gymCycle, previous?.k.slice(-1) || '');
   s.nextGym = oneOf(raw.nextGym, gymCycle, following(s.lastGym));
@@ -648,11 +651,57 @@ function setActual(w, s, e, i, field, value) {
   if (value !== '' && !(field === 'lb' ? +value >= 0 && +value <= 5000 : Number.isInteger(+value) && +value > 0 && +value <= 9999)) return false;
   x.actual[e][i][field] = value === '' ? null : +value; save(); return true;
 }
+const epley = set => set.lb * (1 + set.reps / 30);
+function validMachineSet(lb, reps) {
+  return Number.isFinite(lb) && lb > 0 && lb <= 5000 && Number.isInteger(reps) && reps > 0 && reps <= 9999;
+}
+function logMachine(name, lb, reps) {
+  name = name.trim().slice(0, 60);
+  if (!name || !validMachineSet(lb, reps)) return false;
+  S.machineLog.push({ id: uid(), d: S.lastDay, name, lb, reps });
+  save();
+  return true;
+}
+function bestSet(sets, estimated = false) {
+  const score = set => estimated ? epley(set) : set.lb || 0;
+  return sets.filter(s => s.reps).reduce((best, s) => !best || score(s) > score(best) ||
+    (score(s) === score(best) && s.reps > best.reps) ? s : best, null);
+}
+function strengthSeries(group, estimated = false) {
+  const series = new Map();
+  function add(d, name, sets, machine = false) {
+    const timed = /plank/i.test(name) && !machine;
+    const set = bestSet(sets, estimated && !timed);
+    if (!set) return;
+    const key = (machine ? 'machine:' : 'lift:') + name;
+    if (!series.has(key)) series.set(key, { key, name, machine, timed, points: [] });
+    const { points } = series.get(key);
+    const value = estimated && !timed ? epley(set) : set.lb || 0;
+    const start = points[0]?.value ?? value;
+    points.push({ d, lb: set.lb || 0, reps: set.reps, value, gain: start ? (value - start) * 100 / start : value ? null : 0 });
+  }
+  for (const w of S.workoutLog) {
+    const id = w.k.slice(-1);
+    if ((gymCycle.includes(id) ? id : 'H') !== group) continue;
+    for (const l of w.lifts) add(w.d, l.name, l.sets);
+  }
+  if (group === 'H') {
+    // Standalone sets have no session ID. Keep every entry, chart the best per machine/day.
+    const sessions = new Map();
+    for (const m of S.machineLog) {
+      const key = m.d + ':' + m.name;
+      if (!sessions.has(key)) sessions.set(key, []);
+      sessions.get(key).push(m);
+    }
+    for (const sets of sessions.values()) add(sets[0].d, sets[0].name, sets, true);
+  }
+  return [...series.values()];
+}
 function liftStats({ name, sets }) {
   let max = 0, volume = 0;
   if (!/plank/i.test(name)) for (const { lb, reps } of sets) {
     if (!lb || !reps) continue;
-    max = Math.max(max, Math.round(lb * (reps === 1 ? 1 : 1 + reps / 30) * 10) / 10);
+    max = Math.max(max, Math.round(epley({ lb, reps }) * 10) / 10);
     volume += lb * reps;
   }
   return { max, volume: Math.round(volume * 10) / 10 };
@@ -661,7 +710,7 @@ function liftHistory() {
   const history = new Map();
   for (const w of S.workoutLog) for (const l of w.lifts) {
     const old = history.get(l.name), stats = liftStats(l);
-    history.set(l.name, { last: l.sets, max: Math.max(old?.max || 0, stats.max), volume: Math.max(old?.volume || 0, stats.volume) });
+    history.set(l.name, { last: l.sets, previous: old?.last, max: Math.max(old?.max || 0, stats.max), volume: Math.max(old?.volume || 0, stats.volume) });
   }
   return history;
 }
@@ -1003,7 +1052,7 @@ window.QuestEngine = {
   gameDay, addDays, diffDays, dow, mondayOf, need, rank, multFor, multToday, hardcore, isRest, inQuarter, shields, weekOf, bossAt, scheduled,
   today, counts, gate, fullClear, previewSave, tomorrowFirst, lightCampfire, settle, checkArmed, quarterStats, claimQuarter,
   completeQuest, undoQuest, shrinkQuest, deferQuest, deleteQuest, addQuest, setLearnText, toggleLiving, completeLearn, undoLearn,
-  session, targets, exerciseOrder, swap, setActual, liftHistory, toggleSet, toggleExercise, sessionReady, finishSession, repeatSession, bestPR, logPR, undoPR,
+  session, targets, exerciseOrder, swap, setActual, liftHistory, bestSet, epley, strengthSeries, logMachine, toggleSet, toggleExercise, sessionReady, finishSession, repeatSession, bestPR, logPR, undoPR,
   logActivity, undoActivity, bingoLabel, editPool, reroll, stretchState, toggleStretch,
   LINES, tileDone, bingoStats, settleBingo, editTile, focusIds, toggleFocus, shopState, buy, timerLeft, startTimer, pauseTimer, dropTimer, finishTimer,
   restoreQuests() { const have = new Set(S.templates.map(t => t.id)); D.QUESTS.forEach(q => { if (!have.has(q.id)) S.templates.push({ ...q, days: q.days.slice() }); }); save(); }
@@ -1448,6 +1497,30 @@ function stretchHtml(w, s) {
           `<button class="btn" data-act="r-start" data-hold="${id}" data-v="${m.seconds}">START HOLD · ${m.seconds}s</button>`}</div></div>`;
     }).join('')}</details>`;
 }
+const moves = new Map(Object.values(D.EXERCISES).flatMap(ex => [ex, ...ex.swaps]).map(m => [m.name, m]));
+function weightTag(name, machine = false) {
+  const gear = moves.get(name)?.gear;
+  if (machine) return 'stack weight';
+  if (gear === 'BAND') return 'band resistance';
+  if (gear === 'DB' || /\b(DB|dumbbell)\b/i.test(name)) return 'per hand';
+  if (gear === 'BAR' || gear === 'WEIGHT' || /barbell|hammer strength|hack squat|leg press/i.test(name)) return 'total bar/plate';
+  if (/^Assisted/.test(name)) return 'assistance stack';
+  if (gear?.startsWith('BW') || /dips?|pull-ups?|push-ups?|chin-ups?|plank/i.test(name)) return 'added lb / BW';
+  return 'stack weight';
+}
+const rounded = n => +n.toFixed(1);
+const signed = n => (rounded(n) > 0 ? '+' : '') + rounded(n);
+function setDelta(first, last, timed) {
+  if (last.lb !== first.lb && (last.lb || first.lb)) return `${signed((last.lb || 0) - (first.lb || 0))} lb`;
+  return `${signed(last.reps - first.reps)} ${timed ? 'sec' : 'reps'}`;
+}
+function liftImprovement(x, e, prev) {
+  const old = E.bestSet((x.done ? prev?.previous : prev?.last) || []), now = E.bestSet(x.actual[e]);
+  if (!old || !now) return '';
+  const name = x.swaps[e] || D.EXERCISES[e].name;
+  const change = setDelta(old, now, /plank/i.test(name));
+  return change.startsWith('+') && !/^Assisted/.test(name) ? 'NEW BEST! ' + change : '';
+}
 function splitCard(s, w) {
   const p = D.PLAN[w - 1], history = E.liftHistory();
   const legacy = ['A', 'B', 'C'].filter(k => Object.values(S().sessions[`W${w}-${k}`]?.sets || {}).some(a => a.some(Boolean)));
@@ -1464,7 +1537,7 @@ function splitCard(s, w) {
     <p class="fit cyan">FIT: ${s.note}</p>
     ${s.id === 'H' && legacy.length ? `<div class="seg">${['H', ...legacy].map(k => `<button class="btn ${id === k ? 'on' : ''}" data-act="legacy" data-v="${k}">${k === 'H' ? 'HOME' : 'OLD ' + k}</button>`).join('')}</div>` : ''}
     <button class="btn" data-act="activity" data-v="warmup">+ Warmup/Cooldown Run</button>
-    <p class="small muted">Tap a lift to log sets. Ghosts show your last session. Aim for +1 rep or +5 lb with clean form.</p>
+    <p class="small muted">LOG WT opens your sets. Gray numbers are from last session. Finish the session to chart your entries.</p>
     ${order.map((e, index) => {
       const ex = D.EXERCISES[e], { name, cue, muscles } = lifts[index], prev = history.get(x.swaps[e] || ex.name), rows = E.targets(w, e, x);
       const all = x.sets[e].every(Boolean), open = UI.exercise === e, attrs = `data-s="${id}" data-e="${e}"`;
@@ -1475,13 +1548,15 @@ function splitCard(s, w) {
         e === 'extension' ? 'Optional: drop the weight on the last set.' : '';
       return `<div class="ex well">${optional ? `<span class="optional">OPTIONAL / ${e === 'face' ? 'SHOULDER HEALTH' : 'FINISHER'}</span>` : lead ? '<span class="optional">FRESH LEAD-IN</span>' : ''}<div class="row">
         <button class="lift-name grow" data-act="expand" ${attrs} aria-expanded="${open}"><span class="head">${open ? '-' : '+'} ${esc(name)}</span><br>${texts[e] || liftCue(e, rows, units, x.legacy)} <span class="cyan">${x.sets[e].filter(Boolean).length}/${rows.length}</span></button>
-        ${x.done ? '' : `<button class="btn" data-act="swap" ${attrs}>SWAP</button>`}
         <button class="check" data-act="ex" ${attrs} aria-pressed="${all}" aria-label="${esc(name)} complete"${x.done ? ' disabled' : ''}><i></i></button></div>
         ${musclePills(muscles)}<p class="lift-cue">${esc(cue)}</p>
         ${hint ? `<p class="small muted">${hint}</p>` : ''}
-        ${open ? `<p class="small muted">Set / lb x ${units}${prev?.max ? ` / best ${prev.max} lb e1RM` : ''}</p>${rows.map((r, i) => {
+        <div class="row"><button class="btn primary grow" data-act="expand" ${attrs} aria-expanded="${open}">${x.done ? 'VIEW SETS' : 'LOG WT'} ${open ? '−' : '+'}</button>
+        ${x.done ? '' : `<button class="btn" data-act="swap" ${attrs}>SWAP</button>`}</div>
+        ${open ? `<p class="small">Set / lb <span class="cyan">(${weightTag(x.swaps[e] || ex.name)})</span> × ${units}${prev?.max ? ` / best ${prev.max} lb e1RM` : ''}</p>
+          <span class="lift-best small green" aria-live="polite">${liftImprovement(x, e, prev)}</span>${rows.map((r, i) => {
           const field = (k, ghost) => `<input class="in" id="actual-${id}-${e}-${i}-${k}" data-in="actual" ${attrs} data-i="${i}" data-f="${k}" aria-label="Set ${i + 1} ${k === 'lb' ? k : units}" type="number" inputmode="${k === 'lb' ? 'decimal' : 'numeric'}" min="${k === 'lb' ? 0 : 1}" max="${k === 'lb' ? 5000 : 9999}" step="${k === 'lb' ? 'any' : 1}" value="${x.actual[e][i][k] ?? ''}" placeholder="${prev?.last[i]?.[k] ?? ghost}" ${x.done ? 'disabled' : ''}>`;
-          return `<div class="set-row"><span>${i + 1}</span>${field('lb', e === 'ohp' ? 15 : 'lb')} x ${field('reps', ex.target ? units : setLabel(e, r))}<button class="check" data-act="set" ${attrs} data-i="${i}" aria-pressed="${x.sets[e][i]}" aria-label="Set ${i + 1} complete"${x.done ? ' disabled' : ''}><i></i></button></div>`;
+          return `<div class="set-row"><span>${i + 1}</span>${field('lb', e === 'ohp' && name === ex.name ? 15 : 'lb')} x ${field('reps', ex.target ? units : setLabel(e, r))}<button class="check" data-act="set" ${attrs} data-i="${i}" aria-pressed="${x.sets[e][i]}" aria-label="Set ${i + 1} complete"${x.done ? ' disabled' : ''}><i></i></button></div>`;
         }).join('')}` : ''}</div>`;
     }).join('')}
     ${stretchHtml(w, id)}
@@ -1541,10 +1616,20 @@ function activityModal(kind) {
     if (!r.a.xp) toast('Logged in Stats. Daily reward limit reached.');
   };
 }
+function machineModal() {
+  const names = [...new Set(S().machineLog.map(m => m.name))];
+  openModal({ title: 'LOG OTHER MACHINE', icon: 'dumbbell', render: () => `
+    <p>Save one set to Stats → Other. Use the same machine name and stack weight each visit.</p>
+    <label class="f">MACHINE<input class="in" id="machine-name" list="machines" data-in="machine" maxlength="60" placeholder="Pec Deck"></label>
+    <datalist id="machines">${names.map(n => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+    <div class="two"><label class="f">LB<input class="in" id="machine-lb" type="number" inputmode="decimal" min="0" max="5000" step="any"></label>
+    <label class="f">REPS<input class="in" id="machine-reps" type="number" inputmode="numeric" min="1" max="9999"></label></div>
+    <button class="btn primary" data-act="save-machine">LOG SET</button>` });
+}
 RENDER.train = () => {
   const w = trainWeek(), cur = E.weekOf();
   const prs = S().prs.slice(-4).reverse();
-  return `<div class="section"><h2>${img('shoe', 24)}LOG ACTIVITY<span class="end">${E.today().combo ? 'COMBO!' : 'HYBRID'}</span></h2>${activityButtons()}${activityRows()}</div>
+  return `<div class="section"><h2>${img('shoe', 24)}LOG ACTIVITY<span class="end">${E.today().combo ? 'COMBO!' : 'HYBRID'}</span></h2>${activityButtons()}<button class="btn block" data-act="machine">+ LOG OTHER MACHINE</button>${activityRows()}</div>
     <div class="desktop-group training"><h2>${img('dumbbell', 24)}SRC / HYBRID<span class="end">WEEK ${w}</span></h2>
     <div class="weeks">${D.PLAN.map((_, i) => `<button class="btn ${i + 1 === w ? 'on' : ''}" data-act="week" data-v="${i + 1}" aria-pressed="${i + 1 === w}" aria-label="Week ${i + 1}"><span class="${i + 1 === cur ? 'cur' : ''}">W${i + 1}</span><span class="pip">${D.SESSIONS.map(s => `<i class="${(S().sessions[`W${i + 1}-${s.id}`] || {}).done ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div>
     <div class="two splits">${D.SESSIONS.map((s, i) => `<button class="btn ${i === UI.card ? 'on' : ''}" data-act="split" data-v="${i}" aria-pressed="${i === UI.card}">${s.name}${nextBadge(s)}</button>`).join('')}</div>
@@ -1591,6 +1676,101 @@ function tileModal(i) {
 }
 
 /* ---------- STATS ---------- */
+const strengthGroups = { P: 'PUSH', R: 'PULL', L: 'LEGS', H: 'OTHER' };
+const strengthView = { group: 'P', lift: '', pounds: false, estimated: false };
+const palette = ['#34e5ff', '#ffb84d', '#ff6b6b', '#4ade80', '#c084fc', '#60a5fa', '#fb7185'];
+const liftColor = i => palette[i] || `hsl(${Math.round(i * 137.5) % 360} 85% 74%)`;
+const swatch = i => `<i class="swatch" style="background:${liftColor(i)}"></i>`;
+const setText = (p, timed) => `${p.lb ? p.lb + ' lb' : 'BW'} × ${p.reps}${timed ? 's' : ''}`;
+const liftLabel = l => esc(l.machine ? l.name : moves.get(l.name)?.display || l.name);
+function strengthChart(lines) {
+  const { pounds, estimated } = strengthView;
+  const dates = [...new Set(lines.flatMap(l => l.points.map(p => p.d)))].sort();
+  const x = new Map(dates.map((d, i) => [d, dates.length === 1 ? 180 : 68 + Math.round(230 * i / (dates.length - 1))]));
+  const value = p => pounds ? p.value : p.gain;
+  const values = lines.flatMap(l => l.points.map(value)).filter(v => v !== null);
+  const min = Math.min(...values, pounds ? Infinity : 0), max = Math.max(...values, pounds ? -Infinity : 0);
+  const pad = Math.max(max === min ? 1 : 0.1, (max - min) * 0.12);
+  const low = pounds ? Math.max(0, min - pad) : min - pad, high = max + pad;
+  const y = v => Math.round(128 - (v - low) * 102 / (high - low));
+  const ticks = min === max ? [low, min, high] : [min, !pounds && min < 0 && max > 0 ? 0 : (min + max) / 2, max];
+  const grid = [...new Set(ticks)].filter(v => pounds || !v || Math.abs(y(v) - y(0)) >= 14).map(v => `<path d="M54 ${y(v)}H322" stroke="${!pounds && !v ? '#8999b9' : '#323c55'}"${!pounds && !v ? ' stroke-dasharray="5 4"' : ''}/>
+    <text x="49" y="${y(v) + 4}" text-anchor="end">${rounded(v)}${pounds ? '' : '%'}</text>`).join('');
+  // Spread coincident squares sideways, never vertically: equal gains stay level.
+  const stacks = new Map();
+  for (const l of lines) for (const p of l.points) {
+    if (value(p) === null) continue;
+    p.y = y(value(p));
+    const key = p.d;
+    if (!stacks.has(key)) stacks.set(key, []);
+    stacks.get(key).push(p);
+  }
+  for (const stack of stacks.values()) {
+    const heights = stack.map(p => p.y).sort((a, b) => a - b);
+    if (heights.every((v, i) => !i || v - heights[i - 1] >= 12)) {
+      for (const p of stack) p.x = x.get(p.d);
+      continue;
+    }
+    const span = Math.min(210 / dates.length, (stack.length - 1) * 13);
+    const start = Math.max(62, Math.min(314 - span, x.get(stack[0].d) - span / 2));
+    stack.forEach((p, i) => { p.x = Math.round(start + span * i / Math.max(1, stack.length - 1)); });
+  }
+  let paths = '', dots = '';
+  for (const l of lines) {
+    const color = liftColor(l.index);
+    const points = l.points.filter(p => p.x !== undefined);
+    if (points.length > 1) paths += `<polyline points="${points.map(p => `${p.x},${p.y}`).join(' ')}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+    for (const p of points) {
+      const gain = p.gain === null ? 'No % from BW' : signed(p.gain) + '%';
+      const estimate = !l.timed && p.lb ? ` · Est. max ${rounded(E.epley(p))} lb` : '';
+      const label = `${liftLabel(l)} · ${p.d} · ${setText(p, l.timed)} · ${gain}${estimate}`;
+      dots += `<g transform="translate(${p.x} ${p.y})" data-act="strength-point" role="button" tabindex="0" aria-label="${label}">
+        <rect x="-8" y="-10" width="16" height="20" fill="transparent"/><rect x="-5" y="-5" width="10" height="10" fill="${color}" stroke="#090a12"/></g>`;
+    }
+  }
+  const ends = dates.length === 1 ? dates : [dates[0], dates.at(-1)];
+  const axis = ends.map(d => `<text x="${x.get(d)}" y="155" text-anchor="middle">${+d.slice(5, 7)}/${+d.slice(8)}</text>`).join('');
+  return `<svg class="chart strength-plot" viewBox="0 0 330 160" shape-rendering="crispEdges" aria-label="${estimated ? 'Estimated max' : 'Top weight'} in ${pounds ? 'pounds' : 'percent gain'}">
+    <text x="54" y="13">${pounds ? 'LB' : '% GAIN'}</text>${grid}${axis}${paths}${dots}
+    ${lines.some(l => l.points.length === 1) ? '<text class="v" x="315" y="13" text-anchor="end">START</text>' : ''}</svg>
+    <p class="small muted" id="strength-readout" aria-live="polite">Tap a square for the set.${!pounds && lines.some(l => l.points.some(p => p.gain === null)) ? ' Switch to LBS for added weight after a BW start.' : ''}</p>`;
+}
+function timeline() {
+  const { group, lift, pounds, estimated } = strengthView;
+  const lines = E.strengthSeries(group, estimated).map((l, index) => ({ ...l, index }));
+  const single = lines.find(l => l.key === lift);
+  const button = (field, v, label, active) => `<button class="btn${active ? ' on' : ''}" data-act="strength" data-f="${field}" data-v="${esc(v)}" aria-pressed="${active}">${label}</button>`;
+  const tabs = Object.entries(strengthGroups).map(([k, label]) => button('group', k, label, group === k)).join('');
+  const start = single?.points[0], now = single?.points.at(-1);
+  return `<h2>${img('chart', 24)}STRENGTH TIMELINES</h2><div class="panel form">
+    <div class="seg">${tabs}</div>
+    ${lines.length ? `<div class="row wrap strength-tools">
+      <div class="seg">${button('metric', 'top', 'TOP WT', !estimated)}${button('metric', 'max', 'EST. MAX', estimated)}</div>
+      <div class="seg">${button('mode', 'gain', '% GAIN', !pounds)}${button('mode', 'lb', 'LBS', pounds)}</div></div>
+      ${single ? `<h3 class="cyan">${liftLabel(single)}</h3>` : ''}
+      ${strengthChart(single ? [single] : lines)}
+      <div class="row wrap legend">${button('lift', '', 'ALL', !single)}${lines.map(l => button('lift', l.key, swatch(l.index) + `<span>${liftLabel(l)}</span>`, l === single)).join('')}</div>
+      ${single ? `<div class="well small">START → NOW · ${rounded(start.value)} → ${rounded(now.value)} lb
+        <p class="cyan">${signed(now.value - start.value)} lb / ${now.gain === null ? 'N/A' : signed(now.gain) + '%'}</p>
+        BEST SET · ${setText(E.bestSet(single.points, estimated && !single.timed), single.timed)}</div>` : ''}
+      ${estimated && (single ? single.timed : lines.some(l => l.timed)) ? '<p class="small muted">Timed holds show load only, not a rep estimate.</p>' : ''}` :
+      '<p class="muted">Log a set on TRAIN to start charting your strength curve.</p>'}</div>`;
+}
+function scoreboard() {
+  const groups = Object.entries(strengthGroups).map(([group, title]) => {
+    const lines = E.strengthSeries(group);
+    if (!lines.length) return '';
+    return `<details class="panel lift-group"${group === strengthView.group ? ' open' : ''}><summary>${title} · ${lines.length}</summary>
+      ${lines.map((l, i) => {
+        const first = l.points[0], last = l.points.at(-1), change = setDelta(first, last, l.timed);
+        return `<button class="lift-score" data-act="strength" data-group="${group}" data-f="lift" data-v="${esc(l.key)}">
+          <span>${swatch(i)} ${liftLabel(l)} <span class="muted">(${weightTag(l.name, l.machine)})</span></span>
+          <span class="row wrap">BEST SET · ${setText(E.bestSet(l.points), l.timed)} <b class="${change.startsWith('+') ? 'green' : 'muted'}">${change}</b></span>
+          <span class="small">START → NOW · ${setText(first, l.timed)} → ${setText(last, l.timed)}</span></button>`;
+      }).join('')}</details>`;
+  }).join('');
+  return groups ? `<div class="section"><h2>${img('dumbbell', 24)}LIFT SCOREBOARD</h2>${groups}</div>` : '';
+}
 function lineChart(k, color) {
   const base = { r: D.BASELINE[k], d: '' }, pts = [base, ...S().prs.filter(p => p.k === k).slice(-11)], W = 330, HH = 132, L = 30, R = 12, T = 18, B = 20;
   const hi = Math.max(...pts.map(p => p.r)), lo = Math.min(...pts.map(p => p.r)), pad = Math.max(2, Math.ceil((hi - lo) * 0.25)), max = hi + pad, min = Math.max(0, lo - pad);
@@ -1675,6 +1855,7 @@ RENDER.stats = () => {
     <div class="section"><h2>${img('camp', 24)}LAST 28 DAYS</h2><div class="panel form">${heatmap()}</div></div>
     <div class="section"><h2>${img('dumbbell', 24)}PUSH-UP MAX</h2><div class="panel">${lineChart('push', '#ff6229')}</div></div>
     <div class="section"><h2>${img('pullbar', 24)}PULL-UP MAX</h2><div class="panel">${lineChart('pull', '#2de2e6')}</div></div>
+    <div class="section" id="strength">${timeline()}</div>${scoreboard()}
     <div class="section"><h2>${img('xp', 24)}XP BY SOURCE</h2><div class="panel">${catChart()}</div></div>
     ${bossShelf()}
     <div class="section"><h2>${img('scroll', 24)}SAVE CHRONICLE</h2>${saved.slice(0, UI.logs).map(d => `<div class="log well">${img(d.chest ? 'chestOpen' : 'camp', 32)}<div class="grow"><div class="d">${nice(d.d)}${d.cursed ? ' <span class="violet">CURSED</span>' : ''}</div><div class="small muted">${plural(d.recap.quests, 'quest')}, ${d.recap.learn} ${d.recap.learn === 1 ? 'class' : 'classes'}, ${plural(d.workouts, 'workout')}, ${d.dmg} damage</div></div><div class="d cyan">+${d.recap.banked}<br><span class="amber">${img('flame', 16)}${d.recap.streak}</span></div></div>`).join('') || '<p class="muted">Light your first campfire to start the chronicle.</p>'}${saved.length > UI.logs ? '<button class="btn block" data-act="logs">SHOW MORE</button>' : ''}</div>
@@ -1961,6 +2142,24 @@ async function wake(on) {
   } catch (e) { lock = null; }
 }
 const ACT = {
+  strength: el => {
+    const { f, v, group } = el.dataset;
+    if (group) strengthView.group = group;
+    if (f === 'group') {
+      Object.assign(strengthView, { group: v, lift: '', pounds: false });
+      const scores = $(`.lift-score[data-group="${v}"]`)?.closest('details');
+      if (scores) scores.open = true;
+    }
+    if (f === 'lift') Object.assign(strengthView, { lift: v, pounds: !!v });
+    if (f === 'metric') strengthView.estimated = v === 'max';
+    if (f === 'mode') strengthView.pounds = v === 'lb';
+    const card = $('#strength');
+    card.innerHTML = timeline();
+    if (group) card.scrollIntoView({ block: 'start' });
+  },
+  'strength-point': el => {
+    $('#strength-readout').textContent = el.getAttribute('aria-label');
+  },
   'save-weekend': el => {
     const key = el.dataset.v, read = field => $(`#${key}-${field}`).value;
     if (!E.setWeekend(key, { wake: read('wake'), open: read('open'), close: read('close') })) {
@@ -2070,6 +2269,14 @@ const ACT = {
   legacy: el => { UI.legacy = el.dataset.v; render(); },
   expand: el => { UI.exercise = UI.exercise === el.dataset.e ? '' : el.dataset.e; render(); },
   swap: el => swapModal(el.dataset.s, el.dataset.e),
+  machine: machineModal,
+  'save-machine': el => {
+    const name = $('#machine-name').value.trim();
+    if (!name) return nope($('#machine-name'), 'Enter a machine name.');
+    if (!E.logMachine(name, +$('#machine-lb').value, +$('#machine-reps').value)) return nope(el, 'Enter a positive weight up to 5000 lb and 1–9999 whole reps.');
+    Object.assign(strengthView, { group: 'H', lift: '', pounds: false });
+    top().close(); sfx('tap'); toast('Set logged · STATS → OTHER');
+  },
   'pick-swap': el => top().pick(el.dataset.v || $('#swap-name').value),
   activity: el => {
     if (top() && el.dataset.v) top().close();
@@ -2168,6 +2375,10 @@ document.addEventListener('click', e => {
 });
 
 const IN = {
+  machine: el => {
+    const last = S().machineLog.findLast(m => m.name === el.value.trim());
+    for (const f of ['lb', 'reps']) $('#machine-' + f).placeholder = last?.[f] ?? '';
+  },
   bedtime: el => { if (el.validity.valid && el.value) { S().settings.bedtime = el.value; E.save(); updateDusk(); } },
   actual: el => {
     const { s, e, i, f } = el.dataset;
@@ -2175,6 +2386,8 @@ const IN = {
       el.value = E.session(trainWeek(), s).actual[e][i][f] ?? '';
       nope(el, f === 'lb' ? 'Weight: 0-5000 lb.' : 'Enter 1-9999 whole reps or seconds.');
     }
+    const x = E.session(trainWeek(), s);
+    $('.lift-best', el.closest('.ex')).textContent = liftImprovement(x, e, E.liftHistory().get(x.swaps[e] || D.EXERCISES[e].name));
   },
   add: el => { UI.add[el.dataset.f] = el.value; },
   topic: el => E.setLearnText(el.dataset.v, 'topic', el.value),
@@ -2194,6 +2407,9 @@ const IN = {
 };
 document.addEventListener('input', e => { const f = IN[e.target.dataset && e.target.dataset.in]; if (f) f(e.target); });
 document.addEventListener('keydown', e => {
+  if (e.target.dataset?.act === 'strength-point' && ['Enter', ' '].includes(e.key)) {
+    e.preventDefault(); ACT['strength-point'](e.target); return;
+  }
   if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
   if (e.target.id === 'add-title' || e.target.id === 'add-shrink') ACT['add-save'](); else e.target.blur();
 });

@@ -187,6 +187,8 @@ label.f { display: flex; flex-direction: column; gap: 5px; font: 400 12px/1.2 va
 .chips .btn { flex: 1 1 auto; }
 .ex .btn, .chips .btn { padding-inline: 10px; }
 .ex .check:disabled { opacity: .7; }
+.lift-best:empty { display: none; }
+.lift-best { align-self: flex-start; padding: 3px 7px; background: #10281e; }
 .portrait { background: radial-gradient(ellipse at 30% 60%, #12374c, #081426 72%); text-align: center; padding: 12px; }
 .portrait canvas { width: 45%; max-width: 192px; aspect-ratio: 1; }
 .portrait h3 { margin: 8px 0; }
@@ -234,6 +236,25 @@ details p { padding-block: 6px; }
 
 /* ---------- stats ---------- */
 .chart { width: 100%; height: auto; display: block; } .chart text { font-family: var(--head); font-size: 11px; fill: var(--muted); } .chart .v { fill: var(--text); }
+#strength { scroll-margin-top: 14px; }
+#strength .seg .btn { padding-inline: 4px; font-size: 12px; }
+#strength .btn.on { --fg: var(--cyan); --face: #10303e; --top: #286173; }
+.strength-tools { justify-content: space-between; }
+.strength-tools .seg { flex: 1 1 155px; }
+.strength-plot { background: var(--ink); }
+.strength-plot g { cursor: pointer; }
+.strength-plot g:is(:hover,:focus) rect:last-child { stroke: white; stroke-width: 2; }
+@media (prefers-reduced-motion: no-preference) {
+  .strength-plot { animation: rise .18s steps(4); }
+}
+.legend .btn { max-width: 100%; padding-inline: 10px; text-align: left; }
+.legend span { min-width: 0; overflow-wrap: anywhere; }
+.swatch { display: inline-block; width: 10px; height: 10px; flex: none; }
+.lift-group summary { color: var(--amber); font: 400 14px/1.4 var(--head); }
+.lift-score { width: 100%; background: transparent; border: 0; border-top: 2px solid var(--hi); display: grid; padding: 12px 0; gap: 5px; text-align: left; font-size: 18px; }
+.lift-score > span:first-child { font: 400 13px/1.4 var(--head); }
+.lift-score b { padding: 3px 6px; background: var(--ink); margin-left: auto; }
+.lift-score:hover { color: var(--cyan); }
 .heat { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; } .heat span { text-align: center; font: 400 12px/1 var(--head); color: var(--muted); }
 .cell { aspect-ratio: 1; display: grid; place-items: center; font: 400 12px/1 var(--head); color: rgba(255, 255, 255, .85); background: var(--b, #131722); box-shadow: inset 3px 3px 0 rgba(255, 255, 255, .22), inset -3px -3px 0 rgba(0, 0, 0, .45); }
 .cell.empty { color: #59627c; box-shadow: inset 0 0 0 3px #1b2130; } .cell.now { outline: 3px solid var(--amber); }
