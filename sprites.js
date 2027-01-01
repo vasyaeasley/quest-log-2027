@@ -33,6 +33,42 @@ const OUT = rgbOf.K;
 /* ---------- raw matrices ---------- */
 const RAW = {};
 
+RAW.token = [
+'................',
+'.....yyyyyy.....',
+'...yyxxxxxxyy...',
+'..yxxxvvvvxxxv..',
+'..yxxvvWWvvxxv..',
+'.yxxvvvWWvvvxxv.',
+'.yxxvvvWWvvvxxv.',
+'.yxxvWvWWvWvxxv.',
+'.yxxvWWWWWWvxxv.',
+'.yxxvvWWWWvvxxv.',
+'.yxxvvvWWvvvxxv.',
+'..yxxvvvvvvxxv..',
+'..yxxxvvvvxxxv..',
+'...vvxxxxxxvv...',
+'.....vvvvvv.....',
+'................'];
+
+RAW.moon = [
+'................',
+'......pppp......',
+'....pppoo.......',
+'...ppooo........',
+'..ppooo.........',
+'..pooo......l...',
+'.ppooo.....lWl..',
+'.poooo......l...',
+'.poooo..........',
+'.ppoooo.........',
+'..pooooo....pp..',
+'..ppooooooooop..',
+'...ppoooooooo...',
+'....pOOoooOO....',
+'......OOOO......',
+'................'];
+
 RAW.heart = [
 '................',
 '................',
@@ -950,7 +986,7 @@ const FLAME_TINT = {
 for (const t in FLAME_TINT) if (t !== 'amber') add('flame_' + t, remap(G.flame, FLAME_TINT[t]));
 
 /* ---------- The path from chalk runner to shadow sovereign ---------- */
-const rankOf = lv => lv >= 18 ? 4 : lv >= 13 ? 3 : lv >= 8 ? 2 : lv >= 4 ? 1 : 0;
+const rankOf = lv => lv >= 19 ? 4 : lv >= 16 ? 3 : lv >= 12 ? 2 : lv >= 4 ? 1 : 0;
 const heads = [
   `.....c..b
    ...ccdbbba.a
@@ -1165,8 +1201,70 @@ const spirit = `..x .~x .p~ .!x .!x .ow .!x .p~ xy~x .vw .x .o`;
 const cloakColors = { 4: 'i', 3: 'c', 2: 'L', 1: 'a' };
 const WOUND = { n: '2', O: '3', c: 'Q', d: 'R', e: '4', f: '5', x: '2', y: '3' };
 const HEX = { '!': '*', '?': '+', '~': '+', p: '+', o: '*', O: '3', n: '2', m: '1', x: '2', y: '3', w: '1', v: 'k', i: '3', j: '4' };
-function heroGrid(rank, frame) {
-  const g = blank(36), lift = frame & 1;
+/* Sanctuary gear is stamped into the hero itself, so outlines, glow and curse tints all apply to it. */
+const GEAR = {
+  aura: ['tendrils', 'sparks', 'crimson', 'frost', 'halo', 'abyss'], weapon: ['daggers', 'spear', 'greatsword'],
+  cloak: ['scarf', 'mantle'], eyes: ['ember-eyes', 'violet-eyes']
+};
+const EYES = { 'ember-eyes': { '!': '9', '?': '0', n: '7' }, 'violet-eyes': { '!': '~', '?': 'z', n: 'x' } };
+const gearOf = items => Object.fromEntries(Object.entries(GEAR).map(([slot, ids]) => [slot, ids.find(id => items.includes(id)) || '']));
+const putter = g => (x, y, ch) => { x = Math.round(x); y = Math.round(y); if (g[y] && x >= 0 && x < g[0].length) g[y][x] = ch; };
+function auraLayer(g, id, f, front) {
+  const put = putter(g), turn = f * Math.PI / 2;
+  if (id === 'abyss') for (let k = 0; k < 44; k++) {
+    const a = k / 44 * Math.PI * 2;
+    if (Math.sin(a) > 0 !== front) continue;
+    const x = 17.5 + Math.cos(a) * 16, y = 32 + Math.sin(a) * 2.6, h = (front ? 2 : 6) + 2 * Math.sin(k * 2.1 + turn);
+    for (let j = 0; j <= h; j++) put(x, y - j, j > h - 1 ? (k % 3 ? '~' : '*') : j > h / 2 ? 'x' : j ? 'w' : 'v');
+  }
+  if (front) return;
+  if (id === 'tendrils') [[3, 14], [7, 21], [11, 27], [24, 28], [28, 20], [32, 13]].forEach(([base, h], i) => {
+    for (let j = 0; j < h; j++) {
+      const x = base + Math.sin(j * .34 + turn + i * 1.7) * (.6 + j / h * 2);
+      put(x, 34 - j, j > h - 3 ? '!' : j > h * .65 ? 'x' : 'w');
+      if (j < h * .6) put(x + (i % 2 ? 1 : -1), 34 - j, 'v');
+    }
+  });
+  if (id === 'frost') {
+    for (let x = 1; x < 35; x++) {
+      const top = 30 + Math.sin(x * .55 + turn) * 1.6 + Math.sin(x * .21 - turn) * 1.3;
+      for (let y = Math.round(top); y < 35; y++) if (y - top < 1 || (x + y + f) % 2) put(x, y, y - top < 1 ? 'f' : y < 33 ? 'P' : 'N');
+    }
+    for (let i = 0; i < 7; i++) {
+      const a = i * .9 + f * .22, x = 17.5 + Math.cos(a) * 15, y = 15 + Math.sin(a) * 12;
+      put(x, y - 1, '?'); put(x, y, 'p'); put(x - 1, y, 'P'); put(x, y + 1, 'N');
+    }
+  }
+  if (id === 'crimson') for (let x = 2; x < 34; x++) {
+    const far = Math.abs(x - 17.5) / 16, top = 34 - (30 * Math.sqrt(1 - far * far) + 3.4 * Math.sin(x * 1.35 + f * 1.9) - 2);
+    for (let y = Math.max(0, Math.round(top)); y < 35; y++) {
+      const d = y - top;
+      if (d < 1.2) put(x, y, '*'); else if (d < 3.5) put(x, y, '3'); else if (d < 9 && (x + y) % 2) put(x, y, d < 6 ? '2' : '1');
+    }
+  }
+  if (id === 'sparks') [[3, 5], [28, 2], [0, 17], [30, 15], [5, 26], [27, 26]].forEach(([x, y], i) => {
+    if ((i + f) % 3) stamp(g, x, y, `...~ ..~? .~? ~?~~ .y?~ .?~ ?~ ~`, !!((i + f) % 2));
+  });
+  if (id === 'halo') for (let k = 0; k < 56; k++) {
+    const a = k / 56 * Math.PI * 2, c = Math.cos(a), q = Math.sin(a);
+    put(17.5 + c * 11, 11 + q * 10.6, (k + f * 2) % 8 < 2 ? 'W' : (k + f * 2) % 8 < 5 ? 'j' : 'i');
+    if (k % 7 === (f & 1) * 3) for (const d of [13, 14.5]) put(17.5 + c * d, 11 + q * d, '0');
+  }
+}
+const weapons = {
+  spear: `..? ..! .!o! .!o! !oOo! !oOo! .OoO ..O .jxj ..i ${'..D ..C '.repeat(10)}..i`,
+  greatsword: `...d ..dad ..a~b ${'.da~kb '.repeat(13)}jiijiih ...D ...C ...D ...C ..ijh`,
+  daggers: `jC .D .jw .ix~ ..xy ..~y~ ...~y ....!`
+};
+function weaponLayer(g, id, rank, lift) {
+  const [lx, rx, y] = rank < 2 ? [11, 24, 24 + lift] : [9, 26, 25 + lift];
+  if (id === 'daggers') { stamp(g, rx, y - 2, weapons.daggers); stamp(g, lx - 4, y - 2, weapons.daggers, true); }
+  if (id === 'spear') stamp(g, rx - 1, y - 21, weapons.spear);
+  if (id === 'greatsword') stamp(g, rx - 2, y - 18, weapons.greatsword);
+}
+function heroGrid(rank, frame, gear = {}) {
+  const g = blank(36), lift = frame & 1, neck = [17, 17, 15, 14, 14][rank] + lift, caped = gear.cloak === 'mantle';
+  if (gear.aura) auraLayer(g, gear.aura, frame, false);
   if (rank === 0) {
     stamp(g, 5, 9 + lift, `...GG.IIIF
                            .IGF.GF
@@ -1179,7 +1277,7 @@ function heroGrid(rank, frame) {
                                             32..3333333321
                                             2....22332221
                                             .......221`);
-  if (rank === 2 || rank === 3) {
+  if (!caped && (rank === 2 || rank === 3)) {
     const cloth = blank(36);
     stamp(cloth, 7 + lift, 16, mantle);
     stamp(cloth, 2 + lift, 19, `......33
@@ -1203,31 +1301,44 @@ function heroGrid(rank, frame) {
     stamp(g, 26, 19 - lift, `ih ibh .ich .idbh ..icbh ...ibh ....ih .....i`);
   }
   if (rank === 4) {
-    stamp(g, 3, 14 + lift, shadowCape, frame >= 2);
+    if (!caped) stamp(g, 3, 14 + lift, shadowCape, frame >= 2);
     for (const side of [0, 1]) {
       const phase = (frame + 2 * side) % 4;
       stamp(g, side ? 27 : 0, 14 - phase, `..y .x..o .~x.! .owxv ..yxwwx .oxvvwwx x!wvxvwvw .owvvwvwx ..xvvwvw .!xwvw .owvw .xww xw .v`, !!side);
     }
   }
+  if (caped) stamp(g, 3, 14 + lift, remap([...shadowCape.trim().split(/\s+/).map(row => [...row])], { x: 'i', y: 'j', w: 'v', v: 'k' }).map(row => row.join('')).join(' '), frame >= 2);
+  if (gear.cloak === 'scarf') {
+    const put = putter(g);
+    for (const [side, h] of [[-1, 14], [1, 8]]) for (let j = 0; j < h; j++) {
+      const x = 17 + side * (4 + j * .75), y = neck + 1 + j * .7 + Math.sin(j * .7 + frame * Math.PI / 2) * 1.4;
+      if (j > h - 4 && (j + frame) % 2) continue;
+      put(x, y - 1, 'x'); put(x, y, 'w'); put(x, y + 1, 'v');
+    }
+  }
   stamp(g, rank < 2 ? 11 : 10, 27, boots[rank]);
-  stamp(g, [10, 9, 7, 7, 7][rank], [17, 17, 15, 14, 14][rank] + lift, bodies[rank]);
-  stamp(g, rank < 3 ? 11 : 10, (rank === 4 ? 1 : 5) + lift, heads[rank]);
+  stamp(g, [10, 9, 7, 7, 7][rank], neck, bodies[rank]);
+  const face = blank(36);
+  stamp(face, rank < 3 ? 11 : 10, (rank === 4 ? 1 : 5) + lift, heads[rank]);
+  for (const row of face) if (gear.eyes && row.some(ch => ch === '!' || ch === '?')) row.forEach((ch, x) => { row[x] = EYES[gear.eyes][ch] || ch; });
+  face.forEach((row, y) => row.forEach((ch, x) => { if (ch !== '.') g[y][x] = ch; }));
+  if (gear.cloak === 'scarf') stamp(g, 12, neck - 1, `.xyxxxxxw xxwxxwwwwv .wvwwvwvv`);
+  if (caped) stamp(g, 11, neck - 1, `jv........vj ijv......vji .ivv.ll.vvi ....j33j .....ji`);
   if (rank === 0) {
     stamp(g, 11, 22 + lift, `..EG .DCCB EDDDC DChjC CBBBC .BBB`);
-    stamp(g, 24, 11 + lift, `.....E ....ED ....DC ...EDC ...DC ..EDC ..DC .EDC .DC EDC DC hDihg .BC .RS .RQ .CB ..i`);
+    if (!gear.weapon) stamp(g, 24, 11 + lift, `.....E ....ED ....DC ...EDC ...DC ..EDC ..DC .EDC .DC EDC DC hDihg .BC .RS .RQ .CB ..i`);
   } else if (rank === 1) {
     stamp(g, 13, 21 + lift, `DC...ED .DC.ED ..iji .ECB .C..D`);
     stamp(g, 7, 17 + lift, `...ef ..fedc .eedcb dccbah .hibg`);
-    stamp(g, 24, 15 + lift, `......p .....p! ....p!O ...p!O ..p!On ..pon .pon iOn..i .jllj ..hi .QR BC i`);
+    if (!gear.weapon) stamp(g, 24, 15 + lift, `......p .....p! ....p!O ...p!O ..p!On ..pon .pon iOn..i .jllj ..hi .QR BC i`);
   } else if (rank === 2) {
     stamp(g, 12, 21 + lift, `efdc...cde .efdc.cde ..ejfjde ...dfdc ....ec`);
-    stamp(g, 1, 15 + lift, sword);
-    stamp(g, 25, 15 + lift, sword, true);
+    if (!gear.weapon) { stamp(g, 1, 15 + lift, sword); stamp(g, 25, 15 + lift, sword, true); }
   } else if (rank === 3) {
     stamp(g, 9, 2 + lift, `j..............j ij............ji .ij..........ji .cid........dib ..ib........bi`);
     stamp(g, 2 + frame, 8 - lift, `..l .j ..i`);
     stamp(g, 31 - frame, 24 + frame, `..j .l.l ..i`);
-    stamp(g, 25, 9 + lift, `.....i ....ip ....po ...ipO ...p!n ...pom ..ipo ..p!m ..pom .ipo .p!m .pom ipo ijii..j .iljjh ..hb .dc .bb .i`);
+    if (!gear.weapon) stamp(g, 25, 9 + lift, `.....i ....ip ....po ...ipO ...p!n ...pom ..ipo ..p!m ..pom .ipo .p!m .pom ipo ijii..j .iljjh ..hb .dc .bb .i`);
     stamp(g, 3 + (frame >> 1), 11 + frame, `..o .p .! o ..o .p .!o ...!`);
   } else {
     stamp(g, 4, 14 + lift, `y....x ~x..yx .oxxyw .wxwvb ..wvb`);
@@ -1236,17 +1347,31 @@ function heroGrid(rank, frame) {
     stamp(g, 30, [2, 3, 4, 3][frame], spirit, true);
     stamp(g, frame < 2 ? 17 : 16, 0, frame < 2 ? `y .x` : `x yx`);
   }
+  if (gear.weapon) weaponLayer(g, gear.weapon, rank, lift);
+  if (gear.aura) auraLayer(g, gear.aura, frame, true);
   return g;
 }
-const heroFrames = Array.from({ length: 5 }, (_, r) => Array.from({ length: 4 }, (_, f) => {
-  const g = heroGrid(r, f);
+function heroFrame(r, f, gear) {
+  const g = heroGrid(r, f, gear);
   const cursed = remap(g, HEX);
   stamp(cursed, f & 1 ? 9 : 21, 11 + (f & 1), f & 1 ? '2*3**' : '**33..*');
   stamp(cursed, f < 2 ? 3 : 25, 20 - f, '*..232');
   return { idle: compile(g), cursed: compile(cursed, { aura: '*' }), hurt: compile(remap(g, WOUND)) };
-}));
-function heroSprite(level, cursed, t, hurt = false) {
-  return heroFrames[rankOf(level)][Math.floor(t * 2.2) % 4][cursed ? 'cursed' : hurt ? 'hurt' : 'idle'];
+}
+const heroFrames = Array.from({ length: 5 }, (_, r) => Array.from({ length: 4 }, (_, f) => heroFrame(r, f)));
+const dressed = new Map();
+function heroSprite(level, cursed, t, hurt = false, items = scene.items) {
+  const r = rankOf(level), f = Math.floor(t * 2.2) % 4, gear = gearOf(items), worn = Object.values(gear).join('+');
+  let frame = heroFrames[r][f];
+  if (worn !== '+++') {
+    const key = `${r}${f}${worn}`;
+    if (!dressed.has(key)) {
+      if (dressed.size > 80) dressed.clear();
+      dressed.set(key, heroFrame(r, f, gear));
+    }
+    frame = dressed.get(key);
+  }
+  return frame[cursed ? 'cursed' : hurt ? 'hurt' : 'idle'];
 }
 for (let f = 0; f < 2; f++) {
   const { idle, cursed, hurt } = heroFrames[0][f];
@@ -2382,6 +2507,9 @@ const banners = {};
 for (const [t, m] of Object.entries({ amber: {}, cyan: { 2: 'n', 3: 'O', 4: 'o' }, emerald: { 2: 'r', 3: 's', 4: 't' }, ruby: { 2: '1', 3: '2', 4: '3' }, violet: { 2: 'w', 3: 'x', 4: 'y' } })) banners[t] = compile(padGrid(remap(grid(PROP.banner, 'banner'), m), 1));
 
 // One native pixel master per item, shared by the camp and its inventory portrait.
+const SHELTERS = ['tent', 'canopy', 'timber', 'keep'], PETS = ['cat', 'owl', 'fox', 'wolf', 'raven', 'knight', 'wisp', 'frost-wisp'];
+const PROPS = ['tea', 'bonsai', 'rack', 'scope', 'banner', 'brazier', 'obelisk', 'trophy-fang', 'trophy-skull', 'trophy-crown'];
+const BLINK = { wolf: { '~': 'b' }, raven: { '*': 'a' }, knight: { '!': 'K' }, circle: { '~': 'y', x: 'w', '!': '~' }, brazier: { '!': 'o', o: '!' }, keep: { '~': 'y', y: 'x' } };
 const sanctuaryArt = {
   tent: `.......E
     ......IGG
@@ -2448,6 +2576,34 @@ const sanctuaryArt = {
   tea: `...ji ..cdec .dbabac..e dbaaaabcd c.abcbab .cbaaaab.ef .ddcccb..cb eeeeddddddcc .ccbbbbbbba`,
   bonsai: `....usts ...ustrsr ..tsrsqq ...qC..ust ..stDCssrr .usrrDqqq .rrq.CD ....DC ...DC .NNPPPPNN ..MNNMNM ..LLMMLL`,
   rack: `.d.e..d.e .caeffdac .b.c..b.c .c......c .de....de .baeeeedb .bc....bc .d.....efef .c.....ddec eee...edccb`,
+  circle: `.....~xyxyx~ ...yx..!...xy ..x..v~.~v...x .y..~...v..~..y .x.!..v~!~v..!x .y..~...v..~..y ..x..v~.~v...x ...yx..!...xy .....~xyxyx~`,
+  banner: `.....j CDDDDDDDDDC .wvvvvvvvw .wvvxyxvvw .wvxy~yxvw .wv~x!x~vw .wvxy~yxvw .wvvxyxvvw .wvvvxvvvw .wvwvvvwvw .wv.wvw.vw .w...w...w .....C .....C ....CCC`,
+  'frost-wisp': `.....? ....pPp .P..p?p..P ..PpP?PpP .NPp???pPN pP?KP?PK?Pp .NP?????PN ..NPp?pPN .P..NPN..P ....NPN .....N`,
+  brazier: `....! ...o.! ..!oo ..o!?o .oO?!oO ..O!?oO jiihhhhgg .cdcbbba ..dcbba ...cb ...cb ..dcba .dcbbba`,
+  obelisk: `....d ...edc ...d!b ..edcbb ..d!cba ..dc~ba ..d!cba ..dcbba ..d~cba .edc!bba .dcbbbaa eddccbbaa`,
+  wolf: `..b....b ..bw..wb ..cbwwbc .cbbaabbc .b~baab~b..w .cbbaabbc.wx ..bakkab.wxw ...bccb..vx ...cbbbbbvw ..cbcbbbbab ..cbabbbab ..bb.bbabb`,
+  raven: `...bbc ..bakcb iii*kabb ..ibabba ...bbcbaa ...wabcbab ...xwabcbaa ....xwabbaab .....xwb.aba ....ih.ih..b ...CDDCDDCC`,
+  knight: `....3 ...332 ..dedcb .fedddcb .dK!K!Kb .cdddcba ..cbbba .edcdcbae fedijidcbf dc.dcdcb.e cb.cbbb..f ...dc.cb.i ..edc.dcb`,
+  keep: `.......~ b.b.cbbbbbc.b.b dcd.dcbabcd.dcd cbbbcbaaabcbbbc dcbcdavwvadcbcd cbaabvxyxvbaabc dcbabwy~ywbabcd cbaaavx~xvaaabc dcbcbwy~ywbcbcd cbaabvx!xvbaabc dcbcbwy~ywbcbcd ccbbbvxyxvbbbcc eddddddddddddde`,
+  'trophy-fang': `......fH ....fHHe ...fHHe ..fHHe ..fHe ..HHe ..fHd ..iHHh .jiihhg ..DDDCC .EDDCCCB`,
+  'trophy-skull': `...fHHe ..fHHHHe .fHHHHHed .HkkHkked .Hk*Hk*ec .dHHkHHec ..dHHHec ...fkfk ...ededc .jiiiihhg .EDDDCCCB`,
+  'trophy-crown': `.....! ..j..l..i ..ljljiih ..l3ijo2h ..jiiiihh .jlihhhhgg ..xxyyxxw .wxyzyxwwv .EEDDDDCCB ..DCCCCBB .EDDDDCCCB`,
+  'ember-eyes': `....bbbbbb ..bbaaaaaabb .baaKKKKKKaab .baKKKKKKKKab ba78KKKKKK87ab baK890KK098Kab baKK80KK08KKab .baKKKKKKKKab .baaKKKKKKaab ..bcaaaaaacb ...bbcaacbb`,
+  'violet-eyes': `....bbbbbb ..bbaaaaaabb .baaKKKKKKaab .baKKKKKKKKab baxyKKKKKKyxab baKy~?KK?~yKab baKKy?KK?yKKab .baKKKKKKKKab .baaKKKKKKaab ..bwaaaaaawb ...bbwaawbb`,
+  scarf: `...xyxyyxw ..xyyyyyxxw ..wxxyyxxwv ...wvwxwwv ...xy.vwxv ..xxw..wxw ..xw....xyw .vxw.....xw .xw......vxw .w.x......x`,
+  mantle: `.....ivvi ...ivvkkvvi ..ivvkkkkvvi ..ivkkkkkkvi .jvvkk33kkvvj .jvkkkjjkkkvj .jvkkvkkvkkvj jvvkkvkkvkkvvj jvkkkvkkvkkkvj jvk.kv..vk.kvj j.k.k....k.k.j`,
+  spear: `...........?! ..........!o? .........!oo! ........x!o! .......jxx! ......CDj .....CD ....CD ...CD ..CD .CD ij`,
+  greatsword: `..........dd! .........da~b ........da~kb .......da~kb ......da~kb .....da~kb ....da~kb .i.da~kb .ji~kkb ..jhb .CDih CD..i j`,
+  daggers: `~.........~ y~.......~y .xy.....yx ..xy...yx ...xy.yx ....xyx ..j.yxy.j ...jx.xj ...Cj.jC ..CD...DC .CD.....DC .j.......j`,
+  tendrils: `....! ...xy...! .!..wx..xy .xy..wx..x ..wx.vwx.wx ...vw.vw.vwx ..xvwxvvwwv .xwvvwvvvwv .vwvvvvvvvvw ..vvkvvkvvv`,
+  frost: `.....p ..P..?..P ...P.p.P .p..P?P..p ..?pP?Pp? .p..P?P..p ...P.p.P ..P..?..P .....p .eeP.feePe eePfeePeePe`,
+  crimson: `.....* ....3* ....*3.2 .*.23*.* .3*3*+3*3 .23*+W+*32 .13*+W+*32 .123*+*321 ..1223221 ...11211`,
+  sparks: `......~ .....~y ....~? ...~?y ..~??~~~ ...yy?~ ..~.~?y ....?~.~ ...~? ...~y ..~`,
+  halo: `....jljlj ..lj..0..jl .j..i...i..j .l.........l j.i.......i.j l.0.......0.l j.i.......i.j .l.........l .j..i...i..j ..lj..0..jl ....jljlj`,
+  abyss: `*..~..*..~..* x.yx.~x~.xy.x wxw.xw.wx.wxw vwv.......vwv .vwxw*x*wxwv ...vwvwvwv`,
+  bloodmoon: `.....3333 ...34433332 ..34kkkkkk32 .34kkkkkkkk32 .3kkkk1kkkkk2 .3kkk1kkkkkk2 .3kkkkkkkkkk2 .32kkkkkkkk21 ..32kkkkkk21 ...32222221 .....2221`,
+  rift: `......~ .....xy ....w~yx ...wx?yx ...x~?~xw ..wy?W?yw ..wy?W?yw ...x~?~xw ...wx?yx ....w~yx .....xy ......~`,
+  ashstorm: `..bbb..aab .bccbbabbcb bcddcbbccdcb abccbbabccba .aabaa.aabaa ..9...e..8 e...8...e ..e...9....e .8...e...8 ...9...e`,
   scope: `........lj ...i..jlii ...hijlji ..jilji .lijih ..hih ...cic ....g ...c.c ...b.b ..d...d ..b...b .c.....c`
 };
 function sanctuaryFrame(id, frame) {
@@ -2462,7 +2618,7 @@ function sanctuaryFrame(id, frame) {
     for (let j = 0; j < 6; j++) g[j].push(g[j].shift());
   }
   if (id === 'fox' && frame) stamp(g, 4, 6, 'I99ff fIfff');
-  return compile(padGrid(g, 1));
+  return compile(padGrid(frame && BLINK[id] ? remap(g, BLINK[id]) : g, 1));
 }
 const sanctuaryFrames = {};
 for (const id of Object.keys(sanctuaryArt)) {
@@ -2493,12 +2649,12 @@ function frameOf(sprite) {
   if (!frameCache.has(sprite)) frameCache.set(sprite, toCanvas(sprite));
   return frameCache.get(sprite);
 }
-function drawHero(canvas, level, cursed, t = 0) {
+function drawHero(canvas, level, cursed, t = 0, items) {
   if (!canvas) return;
   const c = canvas.getContext('2d'), { width, height } = canvas;
   c.clearRect(0, 0, width, height);
   c.imageSmoothingEnabled = false;
-  const sprite = frameOf(heroSprite(level, cursed, t));
+  const sprite = frameOf(heroSprite(level, cursed, t, false, items));
   // Drop the spare bottom row before 32px sampling so the visor never disappears.
   c.drawImage(sprite, 0, 0, sprite.width, height === 32 ? 35 : sprite.height, 0, 0, width, height);
 }
@@ -2803,13 +2959,15 @@ function landscape(floor, t, day) {
   }
 }
 
+const SKIES = { bloodmoon: [74, 12, 32], rift: [40, 20, 78], ashstorm: [58, 50, 58] };
 function sanctuary(items, t, lights, day, floor) {
   const place = (id, x, y, frame = 0) => blit(sanctuaryFrames[id][frame], x, y);
-  for (const id of ['tent', 'canopy', 'timber']) if (items.includes(id)) {
-    place(id, 1, 37 - sanctuaryFrames[id][0].h);
-    lights.push([9, 32, 16, rgbOf['9'], .82]);
+  for (const id of SHELTERS) if (items.includes(id)) {
+    place(id, 1, 37 - sanctuaryFrames[id][0].h, +(Math.sin(t * 2) > .5));
+    lights.push([9, 32, 16, rgbOf[id === 'keep' ? 'y' : '9'], .82]);
   }
   if (items.includes('rug')) place('rug', 1, 45);
+  if (items.includes('circle')) { place('circle', 0, 44, +(Math.sin(t * 2.4) > .2)); lights.push([8, 49, 14, rgbOf.y, .7]); }
   if (items.includes('stone')) { place('stone', 3, 40); lights.push([8, 46, 13, rgbOf['0'], .9]); }
   for (const id of ['paper', 'chimes']) if (items.includes(id)) {
     for (const side of [0, 1]) {
@@ -2832,21 +2990,22 @@ function sanctuary(items, t, lights, day, floor) {
     px(x, y, mix(rgbOf.h, rgbOf.W, .55 + .45 * Math.sin(t * 3 + i)), C_EMIT);
     lights.push([x, y, 4, rgbOf['9'], .45]);
   }
-  for (const id of ['cat', 'owl', 'fox']) if (items.includes(id)) {
-    const pose = id === 'cat' ? t % 4 > 3.45 : Math.sin(t * 1.8) > .4;
+  for (const id of PETS) if (items.includes(id) && !id.endsWith('wisp')) {
+    const pose = BLINK[id] || id === 'cat' ? t % 4 > 3.75 || id === 'cat' && t % 4 > 3.45 : Math.sin(t * 1.8) > .4;
     const y = 46 - sanctuaryFrames[id][0].h;
     place(id, 58, y - (id === 'fox' && pose ? 1 : 0), +pose);
     if (id === 'cat' && Math.sin(t * 3) > .3) {
       px(72, 39, rgbOf['9'], C_NEAR); px(72, 38, rgbOf['8'], C_NEAR);
     }
   }
-  if (items.includes('wisp')) {
+  for (const id of ['wisp', 'frost-wisp']) if (items.includes(id)) {
     const x = 59 + Math.cos(t) * 2, y = 34 + Math.sin(t) * 2;
-    place('wisp', x, y); lights.push([x + 5, y + 6, 13, rgbOf.o, .9]);
+    place(id, x, y); lights.push([x + 5, y + 6, 13, rgbOf[id === 'wisp' ? 'o' : 'P'], .9]);
   }
-  items.filter(id => ['tea', 'bonsai', 'rack', 'scope'].includes(id)).forEach((id, i) => {
+  items.filter(id => PROPS.includes(id)).forEach((id, i) => {
     const x = 74 + i * 11;
-    const sprite = sanctuaryFrames[id][0];
+    const sprite = sanctuaryFrames[id][id === 'brazier' && Math.sin(t * 7) > 0 ? 1 : 0];
+    if (id === 'brazier') lights.push([x + 5, 40, 15, rgbOf.o, .9]);
     for (let j = 0; j < sprite.h; j++) for (let k = 0; k < 11; k++) {
       const pos = j * sprite.w + Math.floor(k * sprite.w / 11);
       if (sprite.rgba[pos * 4 + 3]) px(x + k, 51 - sprite.h + j, sprite.rgba.subarray(pos * 4, pos * 4 + 3), C_NEAR);
@@ -2870,6 +3029,8 @@ function render(t, still, scene, preview = false) {
   const floor = gloomy ? 0 : scene.floor, day = hour >= 6 && hour < 18;
   buildBackdrop(floor, hour);
   alb.set(bgAlb); cls.set(bgCls);
+  const sky = gloomy ? '' : Object.keys(SKIES).find(id => scene.items.includes(id)) || '';
+  if (sky) for (let i = 0; i < W * H; i++) if (cls[i] === C_SKY) for (let c = 0; c < 3; c++) alb[i * 3 + c] += (SKIES[sky][c] - alb[i * 3 + c]) * .62;
 
   STARS.forEach(s => {
     const tw = 0.5 + 0.5 * Math.sin(t * (0.8 + s.s * 2.4) + s.p);
@@ -2882,13 +3043,29 @@ function render(t, still, scene, preview = false) {
   if (!still && !gloomy && shoot < 0.7) for (let i = 0; i < 6; i++) px(20 + shoot * 60 - i * 1.5, 4 + shoot * 14 - i * 0.4, mix([221, 230, 245], [30, 30, 70], i / 6), C_EMIT);
 
   const moonC = [[255, 248, 224], [227, 207, 159]];
-  for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) {
+  if (sky === 'bloodmoon') for (let y = -7; y <= 7; y++) for (let x = -7; x <= 7; x++) {
+    const d = Math.sqrt(x * x + y * y);
+    if (d < 4.6) px(51 + x, 8 + y, rgbOf.k, C_EMIT);
+    else if (d < 5.8) px(51 + x, 8 + y, rgbOf[x < 0 ? '4' : '*'], C_EMIT);
+    else if (d < 7.4 && bayer(51 + x, 8 + y) < .3 + .12 * Math.sin(t * 1.3)) px(51 + x, 8 + y, rgbOf['2'], C_EMIT);
+  } else if (sky === 'rift') for (let y = -8; y <= 8; y++) {
+    const w = 3.4 * Math.sqrt(1 - y * y / 72) + .7 * Math.sin(y * 1.4 + t * 3);
+    for (let x = -5; x <= 5; x++) {
+      const d = Math.abs(x + Math.sin(y * .7) * .8);
+      if (d <= w) px(51 + x, 8 + y, rgbOf[d < w * .35 ? '?' : d < w * .7 ? 'y' : 'x'], C_EMIT);
+      else if (d < w + 2 && bayer(x + 5, y + 8) < .35) px(51 + x, 8 + y, rgbOf.w, C_EMIT);
+    }
+  } else for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) {
     const d = x * x + y * y, cut = (x + 2.6) * (x + 2.6) + (y + 1.6) * (y + 1.6);
     const X = 51 + x, Y = 7 + y;
     if (d <= 21 && (gloomy || day || cut > 15)) px(X, Y, gloomy ? rgbOf['8'] : d > 17 || x < 1 && cut < 19 ? moonC[1] : moonC[0], C_EMIT);
     else if (d <= 21 && bayer(X, Y) < 0.3) px(X, Y, [35, 36, 72], C_EMIT);
   }
 
+  if (sky === 'ashstorm') for (let i = 0; i < 46; i++) {
+    const x = (hash(i, 71) * 140 + t * (9 + hash(i, 72) * 12)) % 110 - 6, y = (hash(i, 73) * 50 + t * (3 + hash(i, 74) * 4)) % 42;
+    px(x, y, i % 9 ? rgbOf[i % 2 ? 'd' : 'c'] : rgbOf['8'], i % 9 ? C_FAR : C_EMIT); if (i % 3 === 0) px(x - 1, y, rgbOf.b, C_FAR);
+  }
   landscape(floor, t, day);
   const silhouette = scene.cursed ? 'centipede' : scene.bossDead ? null : scene.boss;
   if (silhouette && SPR['boss_' + silhouette]) {
@@ -2910,8 +3087,8 @@ function render(t, still, scene, preview = false) {
   /* camp unlocks, back to front */
   const lights = [], lv = scene.level;
   const P = n => SPR['p_' + n];
-  const items = scene.items, pet = items.some(id => ['cat', 'owl', 'fox', 'wisp'].includes(id));
-  const props = items.some(id => ['tea', 'rack', 'scope', 'bonsai'].includes(id));
+  const items = scene.items, pet = items.some(id => PETS.includes(id));
+  const props = items.some(id => PROPS.includes(id));
   if (lv >= 7 && !props) blit(banners[scene.tint] || banners.amber, 83, HORIZON - 19);
   if (lv >= 5) {
     const cy = 13 + Math.sin(t * 1.6);
@@ -2922,15 +3099,15 @@ function render(t, still, scene, preview = false) {
   if (lv >= 4 && !props) blit(P('rope'), 72, HORIZON - 4);
   if (lv >= 4 && !pet) blit(P('chalkMini'), 64, HORIZON + 3);
   if (lv >= 7 && !props) { blit(P('chestGilded'), 77, HORIZON + 3); if (Math.sin(t * 3) > 0.6) px(82 + Math.floor(t * 2) % 5, HORIZON + 5, [255, 248, 224], C_EMIT); }
-  if (lv >= 2 && !items.includes('stone') && !items.includes('rug')) {
+  if (lv >= 2 && !['stone', 'rug', 'circle'].some(id => items.includes(id))) {
     blit(P('backpack'), 1, 41); blit(P('lamp'), 10, 43); lights.push([13, 46, 13, [255, 176, 84], 0.55 + Math.sin(t * 5) * 0.05]);
   }
   sanctuary(items, t, lights, day, floor);
 
   /* hero */
-  const hero = heroSprite(lv, scene.cursed, still ? 0 : t, scene.hollowed || scene.wounded);
+  const hero = heroSprite(lv, scene.cursed, still ? 0 : t, scene.hollowed || scene.wounded, items);
   const overhead = items.includes('paper') || items.includes('chimes');
-  const hop = cheer && !still ? Math.round(Math.abs(Math.sin(t * 8)) * (overhead && lv >= 18 ? 1 : 4)) : 0;
+  const hop = cheer && !still ? Math.round(Math.abs(Math.sin(t * 8)) * (overhead && rankOf(lv) === 4 ? 1 : 4)) : 0;
   for (let x = 17; x < 33; x++) if (bayer(x, 44) < 0.7) px(x, HORIZON + 1, [18, 22, 36], C_NEAR);
   blit(hero, 9, HORIZON - 32 - hop);
 

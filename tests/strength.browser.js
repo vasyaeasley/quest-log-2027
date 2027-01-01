@@ -1,4 +1,5 @@
 // Optional browser regression check with an existing Playwright + Chrome installation.
+process.env.TZ = 'America/Los_Angeles'; // dates below and Chrome's clock both use it
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -17,7 +18,7 @@ async function check(browser, width) {
   await page.addInitScript(() => {
     const lift = (name, lb) => ({ name, sets: [{ lb, reps: 8 }] });
     localStorage.setItem('quest2027_rpg_v2', JSON.stringify({
-      v: 2, flags: { intro: true, armed: true }, lastDay: '2027-01-06',
+      v: 2, seasonWipeId: 'winter2027_jan4', flags: { intro: true, armed: true }, lastDay: '2027-01-06',
       workoutLog: [0, 1].map(i => ({ k: 'W1-P', d: `2027-01-0${4 + i}`, lifts: [
         lift('Incline DB Press', 15 + 3 * i), lift('Pec Deck', 90 + 18 * i),
         lift('VeryLongCustomMachineName'.repeat(2), 40 + i)

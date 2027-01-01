@@ -1,6 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 global.window = global;
+const realNow = Date.now, opened = realNow();
+Date.now = () => Date.UTC(2026, 11, 20, 20) + realNow() - opened; // before the season wipe
 require('../data.js');
 require('../sync.js');
 require('../app.js');
@@ -195,7 +197,7 @@ test('a lost PATCH response and edits during retry do not double-pay or drop loc
   assert.ok(await b.sync());
   assert.equal(Q.readFile(gist).days[day].learn.chem.note, 'During the write');
   assert.equal(E.S.hero.loose, total);
-  assert.equal(E.S.cat.train, 25);
+  assert.equal(E.S.cat.train, QDATA.REWARD.run.xp);
   assert.equal(patches, 3);
   b.disconnect();
 });
@@ -242,7 +244,7 @@ test('a campfire saved on the Mac overrides a stale offline miss, retaining new 
   E.S.created = '2027-01-04';
   E.S.hero.xp = 70;
   for (const c of ['chem', 'russian', 'phys130b']) E.completeLearn(c);
-  for (const q of E.today().quests.slice(0, 2)) E.completeQuest(q.id);
+  E.completeQuest(`trial-${day}-0`); E.logActivity({ kind: 'climb', type: 'SRC' });
   const base = copy();
   assert.ok(E.lightCampfire());
   const banked = copy();
@@ -372,7 +374,7 @@ test('Winter Compass follows the seven daily routes, Wednesday Zoom, MLK and the
   assert.equal(E.gameDay(late), '2027-01-18');
   const rest = E.compass(E.gameDay(late), late);
   assert.equal(rest.route.length, 1);
-  assert.equal(rest.current.title, 'MLK REST SHRINE');
+  assert.equal(rest.current.title, 'MLK DAY SHRINE');
   assert.deepEqual(copy(), unchanged);
   assert.ok(E.setSchedule('russian', 'New class', [{ cid: 'russian', day: 5, kind: 'Lab', start: 610, end: 680, zoom: true }]));
   E.load(day);
@@ -397,20 +399,21 @@ test('two devices levelling offline add banked XP exactly and keep one chest per
     assert.ok(h.xp < E.need(h.level));
     assert.deepEqual(h.claimedChests, [2, 3, 5, 6]);
     assert.deepEqual(h.pendingChests, Array.from({ length: h.level - 1 }, (_, i) => i + 2).filter(l => ![2, 3, 5, 6].includes(l)));
-    assert.equal(h.gold, [2, 3, 5, 6].reduce((n, l) => n + E.chestGold(l), 0));
-    assert.deepEqual([h.extra, h.wards], [2, 1]);
+    // Level 3's shield fills the last slot, so level 6's comes back as gold.
+    assert.equal(h.gold, [2, 3, 5, 6].reduce((n, l) => n + E.chestGold(l), 0) + QDATA.CHEST.overflow.shield);
+    assert.deepEqual([E.passes('shield', merged), h.wards], [3, 1]);
   }
 });
 
 test('different chest shields from two devices both count, with the overflow paid in gold', () => {
-  use(device({ hero: { level: 1, extra: 1, claimedChests: [] } })); climbTo(6);
+  use(device({ hero: { level: 1, claimedChests: [] } })); climbTo(6);
   const base = copy();
   E.claimChest(3);
   const a = copy();
   use(device(base)); E.claimChest(6);
-  const h = Q.merge(a, copy(), base).hero;
-  assert.equal(h.extra, 2);
-  assert.equal(h.gold, E.chestGold(3) + E.chestGold(6) + QDATA.CHEST.overflow.extra);
+  const merged = Q.merge(a, copy(), base);
+  assert.equal(E.passes('shield', merged), 3);
+  assert.equal(merged.hero.gold, E.chestGold(3) + E.chestGold(6) + QDATA.CHEST.overflow.shield);
 });
 
 test('a v1.5 device that strips chest fields cannot eat a waiting chest or pay a claimed one twice', async () => {
@@ -433,24 +436,24 @@ test('a v1.5 device that strips chest fields cannot eat a waiting chest or pay a
 });
 
 test('one shield chest opened twice, as a shield here and as gold there, loses nothing', () => {
-  use(device({ hero: { level: 1, extra: 1, claimedChests: [] } })); climbTo(6);
+  use(device({ hero: { level: 1, claimedChests: [] } })); climbTo(6);
   const base = copy();
   E.claimChest(3); E.claimChest(6);
   const a = copy();
   use(device(base)); E.claimChest(6);
   const b = copy();
-  for (const { hero } of [Q.merge(a, b, base), Q.merge(b, a, base)]) {
-    assert.equal(hero.extra, 2);
-    assert.equal(hero.gold, E.chestGold(3) + E.chestGold(6) + QDATA.CHEST.overflow.extra);
+  for (const merged of [Q.merge(a, b, base), Q.merge(b, a, base)]) {
+    assert.equal(E.passes('shield', merged), 3);
+    assert.equal(merged.hero.gold, E.chestGold(3) + E.chestGold(6) + QDATA.CHEST.overflow.shield);
   }
 });
 
-test('levels assumed claimed by an upgrade never hand out a shield', () => {
-  use(device({ hero: { level: 5, extra: 1, gold: 9 } }));
+test('levels assumed claimed by an upgrade never hand out a ward', () => {
+  use(device({ hero: { level: 9, wards: 1, gold: 9 } }));
   const base = copy(), a = copy(), b = copy();
-  Object.assign(a.hero, { level: 6, extra: 2, u: 20 }); a.hero.claimedChests.push(6);
-  Object.assign(b.hero, { extra: 0, u: 30 });
-  for (const { hero } of [Q.merge(a, b, base), Q.merge(b, a, base)]) assert.ok(hero.extra < 2);
+  Object.assign(a.hero, { level: 10, wards: 2, u: 20 }); a.hero.claimedChests.push(10);
+  Object.assign(b.hero, { wards: 0, u: 30 });
+  for (const { hero } of [Q.merge(a, b, base), Q.merge(b, a, base)]) assert.ok(hero.wards < 2);
 });
 
 test('a second device upgrading from v1.5 later cannot wipe waiting chests', async () => {
