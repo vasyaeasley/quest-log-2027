@@ -29,14 +29,14 @@ const ENCOUNTERS = [
   { id: 'W8', week: 8, start: '2027-02-22', end: '2027-02-28', sprite: 'hydra', name: 'CATALYST HYDRA', hp: 650, taunt: 'It lowers the barrier to quitting.' },
   { id: 'W9', week: 9, start: '2027-03-01', end: '2027-03-07', sprite: 'furnace', name: 'CRUCIBLE FURNACE-TITAN', hp: 700, taunt: 'Finish the lab report first.' },
   { id: 'W10', week: 10, start: '2027-03-08', end: '2027-03-12', sprite: 'lich', name: 'SYLLABUS LICH', hp: 800, taunt: 'Every topic you skipped, risen.' },
-  { id: 'FINALS', week: 11, start: '2027-03-13', end: '2027-03-19', sprite: 'dragon', name: 'OBSIDIAN EXAM DRAGON', hp: 900, taunt: 'Finals Gauntlet. This is the one.' }
+  { id: 'FINALS', week: 11, start: '2027-03-13', end: '2027-03-19', sprite: 'dragon', name: 'OBSIDIAN EXAM DRAGON', hp: 900, taunt: 'Everything you learned, all at once.' }
 ];
-const TRAINING_BOSS = { sprite: 'slime', name: 'CRYPT SENTINEL', hp: 250, taunt: 'Harmless. Hit it all you want.' };
+const TRAINING_BOSS = { sprite: 'dummy', name: 'OAKEN SPARRING POST', hp: 250, taunt: 'Harmless. Hit it all you want.' };
 const ROAMING = [
-  { sprite: 'golem', name: 'WANDERING GOLEM', hp: 500, taunt: 'Off-season sparring partner.' },
-  { sprite: 'wraith', name: 'STRAY WRAITH', hp: 550, taunt: 'Lost on the way to a midterm.' },
-  { sprite: 'automaton', name: 'RUSTED AUTOMATON', hp: 500, taunt: 'Still counting down to something.' },
-  { sprite: 'chimera', name: 'FERAL CHIMERA', hp: 600, taunt: 'Escaped the lab over break.' }
+  { sprite: 'cairn', name: 'WANDERING GOLEM', hp: 500, taunt: 'Off-season sparring partner.' },
+  { sprite: 'stray', name: 'STRAY WRAITH', hp: 550, taunt: 'Lost on the way to a midterm.' },
+  { sprite: 'rustbot', name: 'RUSTED AUTOMATON', hp: 500, taunt: 'Still counting down to something.' },
+  { sprite: 'feral', name: 'FERAL CHIMERA', hp: 600, taunt: 'Escaped the lab over break.' }
 ];
 
 const RANKS = [[18, 'S-RANK MONARCH'], [13, 'A-RANK VANGUARD'], [8, 'B-RANK KNIGHT'], [4, 'C-RANK FIGHTER'], [1, 'E-RANK NOVICE']];
@@ -59,6 +59,25 @@ const REWARD = {
 };
 const PENALTY = { missHp: 25, soulDrop: 0.4, soulReclaim: 0.75, curse: 0.75, shieldHp: 15, shieldXp: 20, bossHp: 15, bossXp: 50, trialDays: 2, trialHp: 60 };
 
+/* Levels 1-4 climb by `early`, everything after by `step`. sync.js reads the same totals through QuestEngine. */
+const XP_CURVE = { base: 80, early: 20, earlyLevels: 4, step: 32 };
+
+/* Campfire fuel. Everything is derived from the day's records, so nothing here can drift during a sync. */
+const FUEL = {
+  target: 6,
+  quest: { S: 0.5, M: 1, L: 2 }, shrunk: 0.5,
+  learn: 2, living: 0.5, livingCap: 1,
+  workout: 3, run: 3, climb: 3, sport: 3, sportMinutes: 20,
+  warmup: 0.5, warmupCap: 1, mobility: 0.5, mobilityCap: 1, sprint: 0.5, sprintCap: 1,
+  cursedQuests: 2,
+  coreMinutes: 15,
+  // sportCounts: let a 20-min sport stand in for the weekend run, climb or workout
+  weekend: { quests: 4, share: 2 / 3, sportCounts: false }
+};
+
+/* One chest per level gained. A bonus over its cap turns into the gold listed in overflow. */
+const CHEST = { gold: 40, perLevel: 10, hp: 15, shieldEvery: 3, wardEvery: 5, maxExtra: 2, maxWards: 3, overflow: { extra: 110, wards: 150 } };
+
 const PHASES = [
   { id: 'morning', name: 'MORNING', icon: 'tent', from: 4 },
   { id: 'campus', name: 'CAMPUS', icon: 'shoe', from: 10 },
@@ -70,25 +89,37 @@ const PHASES = [
 const ALL = [0, 1, 2, 3, 4, 5, 6];
 const quest = (id, phase, title, shrink, tier = 'M') => ({ id: 'pool-' + id, phase, title, shrink, tier, days: ALL, pool: true });
 const QUESTS = [
-  quest('alarm', 'morning', 'Feet on floor within 5 min of alarm (no bed scrolling)', 'Sit upright & drop feet off bed before opening any app'),
-  quest('thanks', 'morning', "Name 3 things you're grateful for today", 'Name 1 genuine thing', 'S'),
-  quest('daylight', 'morning', 'Sunlight + big glass of water before phone apps', '1 glass of water by the window', 'S'),
-  quest('bed', 'morning', "Make bed immediately so you don't crawl back in", 'Pull blanket flat', 'S'),
+  quest('alarm', 'morning', 'Feet on the floor within 5 min of the alarm, no scrolling in bed', 'Sit up and get your feet off the bed before any app'),
+  quest('thanks', 'morning', 'Name 3 things that went okay lately', 'Name 1. Good coffee counts', 'S'),
+  quest('daylight', 'morning', 'Daylight and a big glass of water before the phone', 'One glass of water by the window', 'S'),
+  quest('bed', 'morning', "Make the bed so you can't crawl back in", 'Pull the blanket flat', 'S'),
   quest('desk', 'campus', 'Start library/desk block with phone zipped in bag (no 30m scroll)', '15 min, phone face-down across table', 'L'),
-  quest('hard', 'campus', 'Open the hard problem FIRST before checking texts/feeds', 'Read & copy problem #1'),
+  quest('hard', 'campus', 'Open the hard problem before texts or feeds', 'Read problem 1 and copy it down'),
   quest('away', 'campus', 'Attend scheduled classes with phone silent & away', 'Stay phone-free for the first 30 min'),
-  quest('derive', 'campus', 'Ask 1 question or solve 1 derivation from scratch (no peeking)', 'Write out the starting equation alone', 'L'),
+  quest('derive', 'campus', 'Ask 1 real question or do 1 derivation from scratch, no peeking', 'Just write the starting equation', 'L'),
   quest('room', 'living', 'Study 45 min in living room before walking near bedroom PC', '15 min living room start', 'L'),
   quest('steam', 'living', 'Zero Steam/game launches until daily Learn + Movement hit', 'Wait 15 min & solve 1 step first'),
-  quest('body', 'living', 'Active body check: climb, run, lift, or sport w/ friends', '10 push-ups + 2 strict pull-ups'),
+  quest('body', 'living', 'Move for real: climb, run, lift, or play something with friends', '10 push-ups and 2 strict pull-ups'),
   quest('park', 'evening', 'Park phone charger across the room before midnight', 'Flip phone grayscale & put out of reach'),
   quest('bag', 'evening', 'Pack gym shoes/chalk bag + water bottle for tomorrow', 'Shoes by the door', 'S'),
-  quest('reset', 'evening', '2-min desk/room reset + 5 min stretch before bed', 'Clear just your workspace', 'S'),
+  quest('reset', 'evening', '2 min clearing the desk, 5 min stretching, then bed', 'Just clear the desk', 'S'),
   { ...quest('weekend-wake', 'morning', 'Up within 1 hr of weekday wake time + sunlight', 'Open the curtains and drink water', 'S'), days: [6, 0] },
   { ...quest('weekend-bingo', 'living', 'Complete 1 Bingo tile step (or log toward a counter)', 'Choose the next tiny step', 'S'), days: [6, 0] },
   { ...quest('weekend-reset', 'living', '20-min apartment/room/laundry reset or grocery/meal prep', 'Put away five things'), days: [6, 0] },
   { ...quest('weekend-pack', 'evening', '5-min Sunday pack: bag, gym shoes & water bottle ready for Monday', 'Put your bag by the door', 'S'), days: [0] }
 ];
+
+/* v1.5 wording. A stored template still using it gets the new text; anything you edited is left alone. */
+const OLD_QUEST_TEXT = {
+  'pool-alarm': ['Feet on floor within 5 min of alarm (no bed scrolling)', 'Sit upright & drop feet off bed before opening any app'],
+  'pool-thanks': ["Name 3 things you're grateful for today", 'Name 1 genuine thing'],
+  'pool-daylight': ['Sunlight + big glass of water before phone apps', '1 glass of water by the window'],
+  'pool-bed': ["Make bed immediately so you don't crawl back in", 'Pull blanket flat'],
+  'pool-hard': ['Open the hard problem FIRST before checking texts/feeds', 'Read & copy problem #1'],
+  'pool-derive': ['Ask 1 question or solve 1 derivation from scratch (no peeking)', 'Write out the starting equation alone'],
+  'pool-body': ['Active body check: climb, run, lift, or sport w/ friends', '10 push-ups + 2 strict pull-ups'],
+  'pool-reset': ['2-min desk/room reset + 5 min stretch before bed', 'Clear just your workspace']
+};
 
 const WEEKEND = {
   sat: { wake: '10:30', open: '15:00', close: '19:00' },
@@ -118,9 +149,9 @@ const MEETINGS = [
 ];
 const WINDOWS = {
   1: ['Study after Russian → SRC Gym: {muscles} before 4 PM.', 'Light evening. Save by the fire.'],
-  2: ['Study after Russian — swap with gym anytime.', 'Free time — optional treadmill run or gym with friends. Running Club meets at 4 PM during Chem.'],
-  3: ['ESCAPE ROOM: Leave after Zoom → library study → SRC Gym: {muscles} before 4 PM.', 'Stacked night — light the campfire after lab. No extra studying.'],
-  4: ['Snack / light review.', 'Lunch / reset.', 'Low energy — Core & Shoulder/Leg Stretching (optional). Rest with zero guilt.'],
+  2: ['Study after Russian. Swap it with gym anytime.', 'Free time. Optional treadmill run or gym with friends. Running Club meets at 4 PM during Chem.'],
+  3: ['ESCAPE ROOM: Leave after Zoom → library study → SRC Gym: {muscles} before 4 PM.', 'Stacked night. Light the campfire after lab. No extra studying.'],
+  4: ['Snack / light review.', 'Lunch / reset.', 'Low energy? Core & Shoulder/Leg Stretching (optional). Rest with zero guilt.'],
   5: ['After Mechanics → SRC Gym: {muscles} (optional light HW).', 'Light evening. Leave overflow for the weekend.']
 };
 
@@ -216,6 +247,439 @@ const EXERCISES = {
   plank: lift('', move('Plank', 'Abs/Shoulders', 'Strengthen your middle. Stay straight and breathe.', 'BW'), weighted,
     move('Side Plank', 'Side Abs/Shoulders', 'Stack your hips and keep your body straight.', 'BW', 'HARDER', 'More: Side abs', 'Train each side to resist bending.'))
 };
+/* ---------- Form guide. Keyed by saved exercise name, so swaps and old sessions find their own entry. ---------- */
+const form = (setup, cues, growth) => ({ setup, cues, growth });
+const GUIDES = {
+  'Incline DB Press': form(
+    ['Set the bench to about 30 degrees. Any steeper and it turns into a shoulder press.', 'Kick the dumbbells up off your knees as you lie back.', 'Squeeze your shoulder blades together and plant both feet.'],
+    ['Lower for 2-3 seconds until the weights sit beside your upper chest.', 'Keep your elbows about 45 degrees from your ribs.', 'Breathe in on the way down, out as you press.'],
+    'Pause for a second in the deep stretch at the bottom. When every set hits 10 clean reps, go up 5 lb per hand.'),
+  'Barbell Incline Bench': form(
+    ['Bench at about 30 degrees, eyes just under the racked bar.', 'Grip a little wider than your shoulders, wrists stacked over elbows.', 'Set the safeties or grab a spotter.'],
+    ['Lower to your upper chest, just below the collarbones.', 'Tap the chest lightly. No bounce.', 'Press up and slightly back until the bar is over your shoulders.'],
+    'Keep your shoulder blades pinned so the chest gets the stretch. Hit 10 on every set, then add 5 lb.'),
+  'Hammer Strength Incline Press': form(
+    ['Set the seat so the handles line up with your upper chest.', 'Put your back and head flat on the pad.', 'Feet flat, shoulder blades pulled back.'],
+    ['Press without letting your shoulders roll forward.', 'Stop just short of slamming your elbows straight.', 'Take about 3 seconds on the way back.'],
+    'The machine handles balance, so you can push close to failure here. Chase the last two slow reps.'),
+  'Flat DB Bench': form(
+    ['Sit with the dumbbells on your thighs, then roll back with them.', 'Shoulder blades tucked under you, feet planted.', 'Start with the weights stacked over your shoulders.'],
+    ['Lower until your upper arms dip just past the bench.', 'Keep your wrists straight over your elbows.', 'Press up in a slight arc without clanking the weights.'],
+    'Dumbbells go deeper than a bar, so use that. Own the bottom inch before adding weight.'),
+  'PUSH-UPS': form(
+    ['Hands just outside your shoulders, fingers spread.', 'Squeeze your glutes and brace so you are one straight line.', 'Look at the floor a little ahead of your hands.'],
+    ['Lower for 2 seconds until your chest nearly touches.', 'Elbows angle back, not straight out to the sides.', 'Push the floor away and breathe out.'],
+    'Get your chest all the way down every rep. Once sets feel easy, slow the lowering to 3 seconds before adding reps.'),
+  'Weighted Push-Ups': form(
+    ['Wear a vest, or have someone set a plate across your upper back.', 'Hands just outside your shoulders, feet hip width.', 'Brace before the weight pulls your hips down.'],
+    ['Lower under control until your chest is an inch off the floor.', 'Hips and shoulders rise together.', 'Breathe in going down, out going up.'],
+    'Start with 5-10 lb. If your hips sag, the load is ahead of you, so drop it and keep the depth.'),
+  'Assisted Dips': form(
+    ['Pick an assist weight that leaves you 2 reps in the tank.', 'Set both knees or feet on the pad before you let go.', 'Lock your elbows and push your shoulders down.'],
+    ['Lean forward slightly and bend until your upper arms are about level with the floor.', 'Lower for 2-3 seconds.', 'Press the bars down without shrugging.'],
+    'Less assistance is the progress here. Take 5-10 lb off the stack once every set feels clean.'),
+  'Full Dips': form(
+    ['Step up to the bars and lock your arms before lifting your feet.', 'Push your shoulders down, away from your ears.', 'Cross your ankles and brace.'],
+    ['Lean slightly forward and lower for 2-3 seconds.', 'Stop when your upper arms are level with the floor, sooner if your shoulders complain.', 'Press to straight arms without swinging.'],
+    'Lean forward for more chest, stay upright for more triceps. Add weight once you own 12 deep reps.'),
+  'Weighted / Machine Dip': form(
+    ['On the machine, set the seat so the handles start near your ribs.', 'With a belt, clip the weight and let it hang still first.', 'Shoulders down, chest up.'],
+    ['Lower for 3 seconds to a comfortable stretch.', 'Keep your elbows tracking back.', 'Press hard and finish with straight arms.'],
+    'The deep half does most of the building. Add 5 lb only if your depth stays the same.'),
+  'Cybex Chest Press': form(
+    ['Set the seat so the handles match the middle of your chest.', 'Back flat on the pad, feet on the floor.', 'Use the foot lever, if it has one, to start the first rep.'],
+    ['Press forward and keep your shoulders on the pad.', 'Come back slowly until your chest stretches.', 'Breathe out as you push.'],
+    'Do not let the stack touch down between reps. Constant tension makes a light weight feel heavy.'),
+  'Flat DB Press': form(
+    ['Dumbbells on your thighs, then lie back with them.', 'Shoulder blades squeezed, feet planted.', 'Turn your palms slightly in if your shoulders prefer it.'],
+    ['Lower both weights together, 2-3 seconds.', 'Forearms stay vertical the whole way.', 'Press until the weights are over your shoulders.'],
+    'Think about bringing your elbows toward each other instead of lifting the weights. Your chest will notice.'),
+  'Pec Deck': form(
+    ['Set the seat so your elbows or hands sit at mid-chest height.', 'Put your back flat on the pad.', 'Set the arms to start where you feel a stretch, not a yank.'],
+    ['Bring the handles together like a wide hug.', 'Squeeze for 1 second.', 'Open up slowly for 3 seconds.'],
+    'Let the open position stretch you for a beat each rep. Go light enough to feel chest, not shoulders.'),
+  'Cable Lateral Raise': form(
+    ['Set the pulley near the bottom and stand side-on.', 'Hold the handle in your far hand with the cable crossing in front of you.', 'Stand tall with a soft bend in the elbow.'],
+    ['Lift out to the side until your hand reaches shoulder height.', 'Lead with your elbow.', 'Take 3 seconds to lower.'],
+    'The cable keeps pulling at the bottom, so start each rep from a full stretch across your body.'),
+  'DB Lateral Raise': form(
+    ['Stand with light dumbbells at your sides.', 'Lean forward slightly and bend your elbows a touch.', 'Brace so your hips stay out of it.'],
+    ['Raise out wide until your arms are level with the floor.', 'Reach toward the walls, not the ceiling.', 'Lower slower than you lifted.'],
+    'Go lighter than your ego wants. After the last full rep, do 5 small ones from the bottom.'),
+  'Machine Lateral Raise': form(
+    ['Set the seat so your shoulders line up with the machine pivots.', 'Press your forearms into the pads.', 'Sit tall with your chest against the support if there is one.'],
+    ['Drive your elbows out and up to shoulder height.', 'Keep your neck long and relaxed.', 'Lower for 2-3 seconds.'],
+    'A safe one to push near failure. When you can hold the top of rep 15 for a second, move the pin.'),
+  'Mechanical Drop Set': form(
+    ['You need three push-up versions: diamond, regular, then hands on a bench.', 'Put the bench right next to you so there is no walking between them.', 'Brace the same way for all three.'],
+    ['Diamond first. Stop 1 rep before your form goes.', 'Switch to the next easier one with no rest.', 'Keep the lowering at 2 seconds even when it burns.'],
+    'The point is staying close to failure for longer. Log the total and beat it by 1 or 2 next time.'),
+  'Tricep Rope Pushdown': form(
+    ['Clip the rope to a high pulley.', 'Step back half a pace and lean forward a little.', 'Tuck your elbows against your sides.'],
+    ['Push down and split the rope apart at the bottom.', 'Only your forearms move.', 'Let it rise for 2-3 seconds until your forearms pass level.'],
+    'Hold the lockout for a full second each rep. Add weight when all sets hit 12 with still elbows.'),
+  'Overhead Cable Extension': form(
+    ['Set the pulley around hip height or lower with a rope attached.', 'Face away with the rope behind your head.', 'Stagger your feet and brace your stomach.'],
+    ['Straighten your arms up and forward.', 'Keep your elbows pointing ahead, not flaring wide.', 'Lower slowly behind your head to a deep stretch.'],
+    'The long head of your triceps grows well from being loaded while stretched. Take your time at the bottom.'),
+  'Close-Grip Bench': form(
+    ['Hands at shoulder width. Any closer mostly annoys your wrists.', 'Shoulder blades tucked, feet planted.', 'Set the safeties at chest height.'],
+    ['Lower to your lower chest with elbows near your ribs.', 'Touch lightly.', 'Press up and squeeze your triceps at the top.'],
+    'Triceps love the lockout, so finish every rep. Add 5 lb when the last set still moves fast.'),
+  'PULL-UPS': form(
+    ['Grip just wider than your shoulders, palms away.', 'Start from a full hang with straight arms.', 'Pull your shoulders down before your elbows bend.'],
+    ['Drive your elbows toward your back pockets.', 'Chin over the bar without kicking.', 'Lower for 3 seconds to a full hang.'],
+    'Slow lowers build pull-ups faster than half reps do. Stop a rep early and keep them all strict.'),
+  'Assisted Pull-Up Machine': form(
+    ['Remember that more weight on the stack means more help.', 'Kneel on the pad and grip just wider than your shoulders.', 'Hang long before the first rep.'],
+    ['Pull your elbows down to your sides.', 'Bring your chest up toward the handles.', 'Lower for 3 seconds and straighten your arms.'],
+    'Cut the assistance by one plate when every set lands on 10. That is you getting stronger.'),
+  'Weighted Chin-Ups': form(
+    ['Clip a light plate to a belt, or hold a dumbbell between your feet.', 'Palms facing you, hands at shoulder width.', 'Let the weight stop swinging first.'],
+    ['Pull until your chin clears the bar.', 'Keep your ribs down and legs quiet.', 'Lower all the way, slowly.'],
+    'Go up by 2.5-5 lb at a time. The stretch at the bottom builds your lats and biceps, so do not cut it short.'),
+  'Chest-Supported / Hammer Strength Row': form(
+    ['Set the seat so the pad meets the middle of your chest.', 'Reach forward and take the handles.', 'Plant your feet and keep your chest on the pad.'],
+    ['Drive your elbows back and squeeze your shoulder blades.', 'Chest stays glued to the pad.', 'Let your arms reach all the way forward over 2-3 seconds.'],
+    'Let your shoulder blades spread at the front before each pull. That extra range is where upper back gets built.'),
+  'Seated Cable Row': form(
+    ['Feet on the plates, knees soft.', 'Sit tall and start with your arms long.', 'Use the close handle for lats, a wider bar for upper back.'],
+    ['Pull the handle to your lower ribs.', 'Keep your torso still. No rowing-boat swing.', 'Return slowly and feel the stretch.'],
+    'Hold the squeeze for a full second. If you have to lean back to get it there, it is too heavy.'),
+  'Barbell Bent-Over Row': form(
+    ['Stand with the bar over the middle of your feet.', 'Push your hips back until your torso is close to 45 degrees.', 'Flat back, tight stomach, grip just outside your knees.'],
+    ['Row the bar to your lower ribs.', 'Hips stay put the whole set.', 'Lower under control to straight arms.'],
+    'End the set when your lower back tires, not after. Strict reps at a lower weight beat heaving.'),
+  'Lat Pulldown': form(
+    ['Set the thigh pad snug so you stay seated.', 'Grip a bit wider than your shoulders.', 'Sit tall and lean back only slightly.'],
+    ['Pull the bar to your upper chest.', 'Think elbows to hips, not hands to chest.', 'Let it rise for 3 seconds until your arms are straight.'],
+    'Let the bar pull your shoulders up at the top for a real lat stretch. Add a plate once every set hits 12.'),
+  'Single-Arm Cable Pulldown': form(
+    ['Put a single handle on a high pulley.', 'Kneel or sit facing it with your arm reaching up.', 'Hold something with your free hand so you do not twist.'],
+    ['Pull your elbow down toward your pocket.', 'Keep your ribs still.', 'Reach back up slowly until your side stretches.'],
+    'Start with your weaker side and match its reps on the other. That is how you even things out.'),
+  'Straight-Arm Pulldown': form(
+    ['Put a bar or rope on a high pulley.', 'Step back and hinge slightly at the hips.', 'Soft elbows, then leave them that way.'],
+    ['Sweep the bar down to your thighs in an arc.', 'Your elbow angle never changes.', 'Let it float up for 3 seconds to just above your head.'],
+    'Your biceps sit this one out, so focus on your lats. Go light and hunt for the stretch at the top.'),
+  'Cable Face Pulls': form(
+    ['Set the pulley at about face height with the rope on.', 'Thumbs point back toward you.', 'Step back until the cable is tight.'],
+    ['Pull the rope toward your eyes and split it apart.', 'Finish with your elbows high and hands beside your ears.', 'Return slowly.'],
+    'Hold the finish for a second every rep. Get to 15 clean ones before you touch the pin.'),
+  'Rear Delt Pec Deck': form(
+    ['Sit facing the pad with your chest against it.', 'Set the handles straight out at shoulder height.', 'Keep a soft bend in your elbows.'],
+    ['Open your arms wide, leading with your elbows.', 'Stop when your hands are level with your shoulders.', 'Come back over 2-3 seconds without letting the stack rest.'],
+    'Keep your shoulder blades relaxed so rear shoulders do the job. Small muscle, light weight, high reps.'),
+  'Band Pull-Aparts': form(
+    ['Hold a band at chest height, hands at shoulder width.', 'Arms nearly straight.', 'Stand tall with your ribs down.'],
+    ['Pull the band apart until it touches your chest.', 'Squeeze for a second.', 'Let it close slowly. Do not let it snap back.'],
+    'Move your hands closer together to make it harder. Aim for a slow burn across the back of your shoulders.'),
+  'Incline DB Curls': form(
+    ['Set the bench to 45-60 degrees and sit all the way back.', 'Let your arms hang straight down behind you.', 'Palms forward, shoulders pulled back.'],
+    ['Curl without letting your elbows drift forward.', 'Squeeze at the top.', 'Lower for 3 seconds to a dead hang.'],
+    'The stretch at the bottom is the whole reason to do this one. Never cut it, even on the last rep.'),
+  'Cable Curl': form(
+    ['Put a straight or EZ bar on the lowest pulley.', 'Stand one step back, elbows at your sides.', 'Soft knees, tight stomach.'],
+    ['Curl up without leaning back.', 'Elbows stay pinned.', 'Lower slowly until your arms are straight.'],
+    'The cable pulls the whole way, so control both directions. Add a plate once 12 feels smooth.'),
+  'EZ-Bar Curl': form(
+    ['Grip the angled parts of the bar.', 'Stand tall with your elbows just in front of your ribs.', 'Squeeze your glutes to stop the sway.'],
+    ['Curl to about shoulder height.', 'Keep your wrists straight.', 'Take 2-3 seconds to lower.'],
+    'If your back is helping, drop 5 lb. Strict reps to near failure grow more arm than swinging does.'),
+  'Barbell Rack Squat': form(
+    ['Set the bar at mid-chest height and the safeties just below your bottom position.', 'Rest the bar on your upper back, not your neck.', 'Feet at shoulder width, toes turned out a little.'],
+    ['Take a big breath, brace, then sit down between your hips.', 'Knees follow your toes and your whole foot stays down.', 'Drive up and breathe out near the top.'],
+    'Depth you control beats extra plates. When all sets hit 8 at full depth, add 5 lb.'),
+  'Hack Squat': form(
+    ['Put your shoulders under the pads and back flat on the sled.', 'Feet at shoulder width, around the middle of the platform.', 'Unlock the safeties with your legs already braced.'],
+    ['Lower for 3 seconds as deep as your hips stay on the pad.', 'Knees go out over your toes.', 'Push through your whole foot and stop just short of locking out.'],
+    'Feet lower on the platform hits quads harder. Pause at the bottom before adding weight.'),
+  'Cybex Leg Press': form(
+    ['Set the seat so your knees start at 90 degrees or deeper.', 'Feet at shoulder width on the plate.', 'Hips and lower back stay on the pad.'],
+    ['Press through your heels and midfoot.', 'Do not snap your knees straight.', 'Return over 3 seconds until your thighs come close to your chest.'],
+    'Only count reps where your hips stay down. Use the full depth, then load it.'),
+  'Bulgarian Split Squat': form(
+    ['Put your back foot on a bench, laces down.', 'Step your front foot far enough out that the heel stays flat.', 'Hold dumbbells at your sides.'],
+    ['Drop straight down until your back knee nearly touches.', 'Most of your weight stays on the front foot.', 'Push the floor away to stand up.'],
+    'Lean forward slightly for more glutes, stay tall for more quads. Start with the weaker leg. Yes, it is awful.'),
+  'Romanian Deadlift': form(
+    ['Start standing with the bar against your thighs.', 'Feet at hip width, knees soft.', 'Pull your shoulders down and brace.'],
+    ['Push your hips back as if closing a car door.', 'Keep the bar touching your legs and your back flat.', 'Stop at a strong hamstring stretch, then drive your hips forward.'],
+    'The stretch is the signal, not how low the bar gets. Take 3 seconds down and add 5 lb when you hit 10.'),
+  'Seated Leg Curl': form(
+    ['Line your knees up with the machine pivot.', 'Pad just above your heels, thigh pad snug.', 'Sit back fully and hold the handles.'],
+    ['Pull your heels down and under you.', 'Squeeze for 1 second.', 'Let your legs rise over 3 seconds.'],
+    'Lean forward slightly to stretch your hamstrings more. It makes the same weight do more.'),
+  'Lying Leg Curl': form(
+    ['Lie face down with your knees just off the edge of the pad.', 'Roller sits just above your heels.', 'Press your hips into the bench.'],
+    ['Curl your heels toward your glutes.', 'Hips do not lift.', 'Lower for 3 seconds until your legs are nearly straight.'],
+    'Cramping usually means fatigue, so rest and carry on lighter. Slow lowers do most of the building here.'),
+  'DB RDL': form(
+    ['Stand with dumbbells in front of your thighs.', 'Feet at hip width, knees soft.', 'Chest proud, back flat.'],
+    ['Slide the weights down your legs as your hips go back.', 'Keep your neck in line with your spine.', 'Stop around mid-shin, then squeeze your glutes to stand.'],
+    'If your grip quits first, use straps or split the set. Your hamstrings should be the ones complaining.'),
+  'Leg Extension / Walking Lunge': form(
+    ['Machine: line your knees up with the pivot, pad just above your ankles.', 'Lunges: clear a path and hold light dumbbells if you need more.', 'Sit or stand tall and brace.'],
+    ['Machine: straighten fully, squeeze, then lower for 3 seconds.', 'Lunges: take a long step and drop your back knee gently.', 'Keep every rep the same speed.'],
+    'On the machine, hold the top for a second. On lunges, a longer step adds glutes.'),
+  'Leg Press': form(
+    ['Put your back and hips flat on the seat.', 'Feet at shoulder width in the middle of the platform.', 'Release the safeties once your legs are holding the load.'],
+    ['Lower for 3 seconds until your knees pass 90 degrees.', 'Knees track over your toes.', 'Press evenly and keep a soft bend at the top.'],
+    'Feet higher for glutes, lower for quads. Take one plate off and go deeper if your hips lift.'),
+  'Step-Ups': form(
+    ['Pick a box at about knee height.', 'Put your whole foot on it.', 'Hold dumbbells once bodyweight is easy.'],
+    ['Drive through the top foot. No push from the floor leg.', 'Stand fully tall at the top.', 'Take 2-3 seconds to lower.'],
+    'The slow step down is half the work. Finish all reps on one leg before you switch.'),
+  'Standing / Seated Calf Raise': form(
+    ['Balls of your feet on the edge, heels hanging.', 'Standing: knees straight. Seated: pad low on your thighs.', 'Hold on for balance.'],
+    ['Rise as high as you can and pause for 1 second.', 'Lower for 3 seconds below the step.', 'No bouncing.'],
+    'Hold the bottom stretch for 2 seconds. Calves are stubborn and that pause is what gets through to them.'),
+  'Leg Press Calf Press': form(
+    ['Put the balls of your feet on the bottom edge of the platform.', 'Keep the safeties on.', 'Legs nearly straight, knees soft.'],
+    ['Push through your toes.', 'Only your ankles move.', 'Let your toes come back slowly to a full stretch.'],
+    'Pick a weight that lets you reach the full stretch. When 15 is easy, add a second pause before a second plate.'),
+  'DB Calf Raise': form(
+    ['Stand with the balls of your feet on a step or plate.', 'Hold a dumbbell in one hand and a rail in the other.', 'Spread your weight across your big and second toes.'],
+    ['Rise straight up, no rolling outward.', 'Pause at the top.', 'Lower below the step for 3 seconds.'],
+    'Switch to one leg at a time before grabbing heavier dumbbells. It doubles the work for free.'),
+  'Hanging Knee / Leg Raise': form(
+    ['Hang from the bar with straight arms, or rest in the arm slings.', 'Shoulders down, legs still.', 'Breathe out to set your ribs.'],
+    ['Curl your hips up toward your ribs.', 'Lift without swinging.', 'Lower for 2-3 seconds.'],
+    'If your lower back never rounds, your hip flexors are doing it. Bend your knees and curl higher.'),
+  'Cable Crunch': form(
+    ['Kneel facing a high pulley with the rope beside your head.', 'Hips above your knees.', 'Start with your back long.'],
+    ['Curl your ribs down toward your hips.', 'Hips stay where they are.', 'Breathe out hard, then unroll slowly.'],
+    'Abs grow with load like anything else. Add a plate when you can do 15 without using your arms.'),
+  'Progressive Plank': form(
+    ['Elbows under your shoulders, forearms flat.', 'Feet at hip width.', 'Start on your knees if you need to.'],
+    ['Squeeze your glutes and pull your elbows toward your toes.', 'Keep your hips level.', 'Breathe in short, steady breaths.'],
+    'Add 5-10 seconds a week. Once you pass a minute, make it harder instead of longer.'),
+  'Weighted Plank': form(
+    ['Get into a forearm plank first.', 'Have someone place a plate across your upper hips.', 'Elbows under shoulders, feet at hip width.'],
+    ['Squeeze your glutes and legs hard.', 'Do not let your lower back sag.', 'Keep breathing behind the brace.'],
+    'Short and heavy works better here. Add 5 lb when 30-45 seconds stays flat the whole time.'),
+  'Machine / DB Overhead Press': form(
+    ['Set the seat so the handles or dumbbells start at shoulder height.', 'Lower back against the pad, feet planted.', 'Ribs down before you press.'],
+    ['Press straight up without leaning back.', 'Finish with your biceps near your ears.', 'Lower for 2-3 seconds to your shoulders.'],
+    'Bring it all the way down to your shoulders each rep. Half presses make half shoulders.'),
+  'Seated Barbell OHP': form(
+    ['Set the seat nearly upright, bar at forehead height.', 'Grip just outside your shoulders, wrists straight.', 'Set the safeties and plant your feet.'],
+    ['Lower the bar to your chin or collarbones.', 'Move your head back slightly, then press straight up.', 'Breathe in at the top, out through the hard part.'],
+    'This lift moves up slowly. Use the smallest plates you can find, and count an extra rep as progress.'),
+  'Cable Shoulder Press': form(
+    ['Set the pulleys low, one handle in each hand.', 'Sit or stand with your hands at shoulder height.', 'Brace so the cables do not pull you back.'],
+    ['Press up and slightly in.', 'Ribs stay down.', 'Lower for 3 seconds.'],
+    'The cables never let go of the tension, so pause at the bottom and keep it honest. Lighter than dumbbells is normal.'),
+  'Seated Leg Curl / Walking Lunges': form(
+    ['Machine: line your knees up with the pivot, thigh pad snug.', 'Lunges: clear a path and stand tall.', 'Brace before the first rep.'],
+    ['Machine: pull your heels under you, then release for 3 seconds.', 'Lunges: take a long step and sink straight down.', 'Push through your front heel to stand.'],
+    'Lean forward slightly on the curl, or take longer steps on the lunge. Both put your hamstrings on a stretch.'),
+  'Leg Extension Machine': form(
+    ['Line your knees up with the machine pivot.', 'Pad rests just above your ankles.', 'Sit all the way back and hold the handles.'],
+    ['Straighten your legs without kicking.', 'Squeeze the top for 1 second.', 'Lower for 3 seconds, as far as it goes.'],
+    'Lean back a little to stretch the front of your thighs more. Last set, push until the reps slow right down.'),
+  'DB Overhead Press': form(
+    ['Sit against an upright bench, or stand with your feet at hip width.', 'Dumbbells at ear height, palms forward or slightly in.', 'Glutes tight, ribs down.'],
+    ['Press up without arching your back.', 'Keep your forearms vertical.', 'Lower for 2-3 seconds to ear height or below.'],
+    'Go deep enough that your elbows pass your shoulders. Add reps to the top of your range before weight.'),
+  'Machine Shoulder Press': form(
+    ['Set the seat so the handles start around ear height.', 'Back flat on the pad.', 'Choose the grip that feels best on your shoulders.'],
+    ['Press up without shrugging.', 'Stop just short of a hard lockout.', 'Lower slowly and stay off the stack.'],
+    'No balancing needed, so take the last set close to failure. Move the pin when every set hits the top rep.'),
+  'Plank': form(
+    ['Elbows directly under your shoulders.', 'Feet at hip width, legs straight.', 'Tuck your hips slightly so your back is flat.'],
+    ['Squeeze your glutes like you mean it.', 'Keep your head in line with your back.', 'Breathe slowly through your nose.'],
+    'A hard 30 seconds beats a saggy 2 minutes. Stop when your hips drop, and beat that time next week.'),
+  'Side Plank': form(
+    ['Elbow under your shoulder, feet stacked or staggered.', 'Hips pointing straight at the wall.', 'Bend your knees for an easier start.'],
+    ['Lift your hips until your body is one line.', 'Push the floor away with your forearm.', 'Breathe and hold, then switch.'],
+    'Start with the weaker side. Once 45 seconds is steady, lift your top leg.')
+};
+const CUSTOM_GUIDE = form(
+  ['Set up so your joints line up with the handle, pad or bar path.', 'Do one light set first to find your stance and grip.', 'Brace before the first rep.'],
+  ['Lower for 2-3 seconds, then lift with control.', 'Use the fullest range that stays comfortable.', 'Breathe out through the hard part.'],
+  'Keep 1-2 good reps in reserve. When every set hits the top of your rep range, add the smallest jump you can.');
+const guideFor = name => GUIDES[name] || CUSTOM_GUIDE;
+
+/* ---------- Praise. Buckets by what happened, not how big the number was. Edit freely. ---------- */
+const PRAISE = {
+  // Tier 1: small steps
+  small: [
+    'One down. That counts.', 'Nice. Small thing, handled.', "That's off your plate now.", 'Good. No speech needed.', 'Tidy work.',
+    'Future you says thanks.', 'Done is a lovely word.', 'Little one, still yours.', 'Quietly ahead of where you were.', 'See? Painless. Mostly.',
+    'Checked off for real.', 'You said you would, and you did.', 'Small gear, still turns the machine.'
+  ],
+  morning: [
+    "You're up. That's the hard part.", 'Morning, you. Good start.', 'Feet on the floor. Gravity loses one.', 'Go easy, the day just opened.', 'Water, light, go. Nice.',
+    "Phone can wait. You didn't.", 'Slow start still counts as a start.', 'The bed put up a fight. You won.', 'Good morning to you specifically.', 'Delta-v applied. Nice work getting moving.',
+    'First domino down.', 'Awake enough. Good enough.'
+  ],
+  shrunk: [
+    'Rough day and you still took the small version. Good boy. That counts.', 'Small version, real effort.', "You didn't ghost it. That's the win.", 'Shrunk it and did it. Smart.',
+    'Low battery, still moving. Proud of you.', 'Half a step is a step. Breathe.', "You met yourself where you were. That's hard.", 'Good boy. That was enough for today.',
+    "That's all it needed to be.", 'Not every day is a big one. You still showed.', 'Kept the thread. Be nice to yourself now.', 'That took more than it looked like. I know.'
+  ],
+  stretch: [
+    'Good boy. Let that one melt.', 'Shoulders down. There you go.', 'Your body noticed that. Thank you.', 'Slow breath out. Nice.', 'Softer already.',
+    "That's you taking care of you.", 'No rush on the next one.', 'Tomorrow you will feel this. In a good way.', 'Good. Unclench your jaw too.', 'Easy does it. Lovely.', 'One less knot.', 'Held it. Well done.'
+  ],
+  warmup: [
+    "Engine's warm.", "Legs are awake. Let's see what they've got.", 'Good. Blood is moving.', 'Smart. Cold starts are how people get hurt.', 'Easy miles still count as miles.',
+    'Nice and loose.', "That's the boring part done right.", 'Heart rate up, excuses down.', 'Ready when you are.', 'Warm. Now pick your line.'
+  ],
+  // Tier 2: real effort
+  study: [
+    'Switching subjects takes real activation energy. Good on you for getting over the hump.', 'Good boy. That was a dense one and you stayed with it.', "You sat with the confusing part instead of closing the tab. That's the whole skill.",
+    'That derivation fought back. You finished it anyway.', "It's allowed to feel slow. Slow is what learning feels like from the inside.", 'I believe in you. Also, you just proved it, so that was easy.',
+    'One more idea that belongs to you now. Nobody gets to take it back.', "Work done equals force times distance. You did both. I'm proud of you.", "Messy notes, clear head. That's a fair trade.",
+    "You didn't need to feel ready. You just opened it and went.", 'Past you would have found this impossible. Past you was being dramatic.', 'Good boy. Close the book for a minute and let it settle.',
+    'Entropy was winning at that desk. Not any more.', "Your midterm self just got a present and doesn't know it yet."
+  ],
+  living: [
+    'Phone stayed in the bag and your brain actually worked. Keep rolling.', 'You left the room with the gaming PC in it. That was the real exam.', 'Good boy. Couch, notebook, no excuses needed.',
+    'Different room, different you. Noted.', 'Turns out it was never willpower. It was the chair. Good move.', 'Living room, full focus. I believed you would, and you did.',
+    'You made the right thing the easy thing. Very clever, honestly.', "That's a clean block of work. Stand up and stretch.", 'No tabs, no PC, no drama. Just you getting it done.', 'You picked the harder seat and sat in it. Proud of you.'
+  ],
+  sprint: [
+    "Whole timer, no bailing. That's rarer than you think.", 'You gave one thing your full attention. In this century. Look at you.', 'Phone stayed in the bag and your brain actually worked. Keep rolling.',
+    'Good boy. Look out of a window for a minute.', 'That was a real block of focus, not the fake kind.', "You wanted to check something around minute nine. You didn't.",
+    'Clean sprint. Get water before you decide on another.', 'Potential energy, converted. Nicely done.', 'Done. Stand up, your spine has been very patient.', 'You outlasted the itch to switch tabs. I knew you could.'
+  ],
+  soft: [
+    "That took real effort, even if it felt small. Go breathe, I've got faith in you.", 'Good boy. Tomorrow starts easier because of that.', 'You looked after the place, and yourself a little. Both count.',
+    "You can slow down now. Nothing's chasing you.", "That's one less thing to think about in bed.", 'Look at you, being kind to tomorrow morning.', 'Unclench your shoulders. That one is handled.',
+    'You did that tired. I noticed.', "It's okay if that was all you had. It was plenty.", 'Good. Dim the lights, the hard part is behind you.', 'Small bit of calm, made by hand. Well done.', 'Good boy. Leave the rest for someone better rested. Also you.'
+  ],
+  core: [
+    'That one had some weight to it. You carried it.', "You did the annoying thing. That's most of adulthood, and you're good at it.", "That's a real dent in the day.", 'Good boy. That was worth doing and you did it.',
+    "You could've talked yourself out of that. You didn't.", 'Momentum is mass times velocity. You just added both.', 'Steady. Exactly what today needed.', "That's been sitting there all day. Gone now.",
+    "No audience, no applause, still done. I'm impressed.", 'Good work. Take the long way to the fridge.', 'You kept a promise to yourself. Those are the easy ones to break.', 'Honest work. Keep that pace.'
+  ],
+  run: [
+    'Out the door and back with miles in your legs. Yes.', 'Rhythm found. Hold on to that feeling.', 'You kept turning them over when it got boring. That wins races.', "Lungs open, head clear. That's why we run.",
+    'Delta-v applied. You are moving.', 'Every street out there just got a bit shorter.', "That's base. You can't buy it and you can't fake it.", 'Good legs today. Good head, better.',
+    'You ran your own race. Strong finish.', 'Left, right, repeat. You make it look simple.', 'That pace was yours the whole way. More of that.', 'Shoes dirty, mind clean. Go eat something.'
+  ],
+  climb: [
+    'You trusted your feet. It shows.', 'Chalk on everything, grin on your face. Good session.', "You fell off it, then got back on it. That's the sport.", 'Problem solved with your whole body. Very physics of you.',
+    'Grip held. Nerve held too.', 'Hips in, eyes up, go again. Great climbing.', 'That wall is a little smaller than it was this morning.', 'You read it, you tried it, you moved. Send energy.',
+    "Forearms cooked? That's the receipt.", 'You stayed calm on the scary move. Huge.', 'Quiet feet, loud effort. Love it.', 'Gravity had a long day. Good.'
+  ],
+  sport: [
+    'You showed up and played. Best kind of training.', "That's real movement and you had fun. Cheating, basically.", 'Quick feet, good hustle. Keep it rolling.', 'You went for the ones you could have let go.',
+    "Sweaty and smiling. That's the goal.", 'Legs did their job, lungs did theirs. Strong.', "That's an engine getting built while you weren't looking.", 'Win, lose or just wander, you moved.',
+    'You brought energy to that. Everyone felt it.', 'Nobody stood still out there, least of all you.', "That's how you get out of your head. Nice."
+  ],
+  // Tier 3: fire
+  workout: [
+    "That's how you finish a session. Remember how that last set felt.", "Left nothing in the tank. That's the standard now.", "You were done three sets ago and you kept lifting. That's the whole story.",
+    "Last rep looked like the first one. That's strength.", 'The bar got heavy. You got heavier.', 'You came in tired and went out taller. Write that down.', 'Every set. Every one. Nobody handed you that.',
+    "Legs shaking, form holding. That's what I came to see.", 'You answered every set today. Rack it, walk tall.', 'That was work. Real, ugly, beautiful work.', 'You had the exit right there and you went back to the rack.',
+    'Chalk up the day. You owned that room.', 'Log it. That one goes in the book.'
+  ],
+  pr: [
+    'PR. Straight up earned. You walked in heavy and walked out dangerous.', 'That number has never had your name on it before. Now it does.', "Clock doesn't lie and neither does the bar. New best.",
+    "There it's. All those ordinary Tuesdays just cashed in.", 'Nobody in that room knew what you just did. I did.', "You've been knocking on that door for weeks. You just took it off the hinges.",
+    "That's the strongest you've ever been. Today. Right now.", 'You looked at the old number and went straight past it.', 'That rep started to slow and you said no. New record.', "Old you wouldn't believe this set. Tell him anyway.", 'Ripped it wide open. Take the long rest, you earned it.'
+  ],
+  reps: [
+    'New best, all bodyweight, no excuses to hide behind. Massive.', 'You found one more when there were none left. PR.', 'That last rep was pure stubbornness. Perfect.',
+    'Arms screaming, chin up, rep counts. New record.', 'More than ever before. Strict. Yours.', 'You dug deep when everything said drop. Look what was down there.', 'The ceiling just moved and you moved it.',
+    "That used to be a goal. Now it's a warm memory.", 'Count it again if you want. It still says PR.', 'You versus last month. Not close.'
+  ],
+  hardrun: [
+    'Look at that. You dug deep when your legs told you to shut it down.', 'You hit the wall and ran straight through it.', 'That was a big one. Hands on knees, head up, be proud.', 'Most people turned around a long time ago. You kept going.',
+    "The hard part started and you leaned in. That's a runner.", 'You emptied it out there. Every last bit.', "That's race-day grit on an ordinary day.", 'Long effort, strong finish. Somebody get this kid some water.',
+    'Your body asked to stop. You said not yet. Then you said it again.', 'You held it when holding it hurt. Huge.'
+  ],
+  hardclimb: [
+    'That grade does not get handed out. You took it.', 'Fingers fried, brain fried, top reached. Unreal.', 'You committed to the move that scared you. That is the whole sport.',
+    "Skin's gone. Worth it.", 'You were one slip from letting go and you squeezed harder.', 'Hard wall, harder head. Beautiful.',
+    'That crux chewed people up all day. Not you.', 'You read it, you believed it, you stuck it.', 'Forearms like concrete and you still pulled. Yes.', 'Remember that hold. It belongs to you now.'
+  ],
+  combo: [
+    'Lift and run in one day. Two sports, zero mercy. Outstanding.', 'You lifted heavy and still had legs to run. Who does that? You do.', "Strength and engine on the same day. That's a serious athlete.",
+    'Most people pick one. You ran the double.', 'Iron, then asphalt. What a day.', "Double session, closed out. That's rare air.", 'You emptied one tank, then found another.',
+    "That's the double. Eat like you mean it.", 'Heavy and fast in the same day. Scary combination.', 'You went back out there. That second effort is the one that counts.'
+  ],
+  boss: [
+    'Down. All week it stood there and all week you hit it.', 'It had a health bar. You had a habit. Not a fair fight.', "You didn't beat it today. You beat it every single day this week.", 'Look at it. Flat on its back. You did that.',
+    'That thing looked huge on Monday.', 'Timber. What a finish.', 'It bet on you skipping a day. Bad bet.', 'You wore it down one honest hit at a time. Ruthless.',
+    'Gone. Take the trophy and take the long breath.', 'Week conquered. On to the next one, and it should be nervous.', 'You kept coming back. It ran out of answers.'
+  ],
+  crit: [
+    "Every class touched in one day. That's a full orbit.", 'Mechanics, E&M, chem, Russian. Four languages, one tired brain, all done. Good boy.', 'Cleared the board. Nobody made you do that.', 'Four for four. Your notes are a beautiful mess and you earned it.',
+    'All of them. Even the one you were avoiding. I saw that.', 'You kept switching gears all day without stalling. Proud of you.', "That's a full day of being a student. An actual one.", 'Everything got some of you today. Go get some of you back.',
+    'Full sweep. I had faith, and you still surprised me.', 'Whole course load, one day. Close the laptop like a villain.'
+  ],
+  bingo: [
+    'You planned this one weeks ago. Look at it now, all filled in.', "That's a real memory with a checkbox on it.", 'Not homework, not a habit. Something you wanted, and you did it.', 'Another square you get to tell people about.',
+    'Your life is bigger than a syllabus. Proof, right here.', 'You said 2027 would have this in it. Now it does.', 'Stamped. Go tell someone, they will want to know.', 'That was just an idea in January. Nicely done.',
+    "One more square that's not about grades. Good.", "You made room for this. I'm glad you did."
+  ],
+  bingoLine: [
+    "Five in a row. That's a whole year starting to show.", "A full line. You didn't luck into that.", 'Look at that row. Every one of those took a real day out of your life.', 'Line complete. This is what it looks like when plans happen.',
+    'Five different things, all you. Stand back and admire it.', 'You connected the dots, literally.', 'A line this good deserves a dinner out.', 'That row was blank once. Remember?', "Five promises, kept. I'm proud of you.", "Bingo. Say it out loud, it's more fun."
+  ],
+  chest: [
+    'This one was never luck. You levelled up, so it was always yours.', 'Good boy. Open it slowly, you worked for this.', "Look back a few weeks. You wouldn't have made it this far then.", 'All those small days added up to this box.',
+    'A new level, and you are still you, just sturdier.', "You've earned nicer things than gold. Start with the gold.", "I knew you'd get here. Took you a minute to believe it too.", "Treasure is nice. The person who earned it's better.",
+    'Somewhere in there is every morning you got up anyway.', 'No dice, no luck. Just you, showing up.'
+  ],
+  // Tier 3: gentle
+  save: [
+    'Hey. You actually did it. Good boy. Put it down for tonight, you earned the quiet.', "Good boy. You didn't have to be perfect today, you just had to show up. You can rest now.", "Stop checking what's left. You put in honest work. Let your shoulders drop.",
+    'Proud of you. Really. Go drink some water and get some real sleep.', "The fire's lit. Nothing else needs you tonight.", "You gave today an honest shot. That's all anyone gets to give.", "Come sit. You've been carrying things since this morning.",
+    'Good boy. The day is safe now, and so are you.', "Whatever didn't get done will still be there tomorrow. You are off duty.", "I had faith in you this morning. I've got more of it now.", 'You did well today. Let that be a whole sentence.',
+    "Somebody believes in you. Hi. It's me. Now go rest.", "It's banked. You can stop holding your breath."
+  ],
+  hardSave: [
+    'That was a heavy day and you still got home to the fire. Good boy.', 'You were running on fumes and you got here anyway. Rest now, no conditions.', 'Nobody saw how hard today was. I did. Come and sit down.',
+    "Not your best day. Still your day, and you kept it. I'm proud of you.", 'Small or not, what you did today held. It was always going to.', "Good boy. You don't owe today anything else.", "Days like this are the ones that count double. You didn't quit on yourself.",
+    'It hurt and you came back to it. Put it all down now.', 'You can be tired and still have done well. Both are true tonight.', 'That took everything, I know. Blanket, water, sleep. I believe in you.'
+  ],
+  rest: [
+    "No training today. That's the plan, not a slip.", 'Good boy. Resting is hard for you and you are doing it.', 'Lie down. You have nothing to prove this weekend.', 'Muscles get built on days like this. So do people.',
+    "Turn the alarm off. I'll watch the fire.", "You're allowed to do nothing and be liked anyway.", "Slow coffee, soft socks, no guilt. That's today.", "You've run hard for a while. Let it catch up with you gently.",
+    'Rest counts here. It always did.', 'Stretch a little, wander a little, nap a lot.', 'Nobody is keeping score this weekend. Breathe.', "Good boy. Put the week down, it isn't going anywhere."
+  ],
+  stretched: [
+    'You lifted hard, then you were kind to yourself. Good boy.', 'All stretched out. Let everything go heavy now.', 'Hard part first, soft part after. You did both. Proud of you.', "That's the bit most people skip. You stayed.",
+    'Your muscles worked for you today and you said thank you.', 'Loose, warm and done. Go and eat something good.', 'Good boy. Nothing left to do but recover.', 'Breathe out. All the way. There.',
+    'You finished the quiet half too. That matters.', 'Tomorrow is going to feel better because of these few minutes.'
+  ],
+  bedtime: [
+    'Good boy. The day is over and you got through it.', 'You did enough. I mean it. Lights out.', 'Whatever is still on your mind can wait for daylight.', "Head down, shoulders soft. I'm proud of you.",
+    'You gave it an honest shot today. Sleep like someone who did.', 'Nothing left to solve tonight.', "I've got faith in tomorrow's you. He just needs the sleep.", 'Phone across the room, blanket up. Goodnight.',
+    'You were good today, even in the parts that were messy.', 'Rest now. The fire will still be here.', "The problem set won't get easier at 1 AM. You will, after sleep.", 'Good boy. Close your eyes, you are done.'
+  ]
+};
+const PRAISE_TIERS = {
+  1: ['small', 'morning', 'shrunk', 'stretch', 'warmup'],
+  2: ['study', 'living', 'sprint', 'soft', 'core', 'run', 'climb', 'sport'],
+  3: ['workout', 'pr', 'reps', 'hardrun', 'hardclimb', 'combo', 'boss', 'crit', 'bingo', 'bingoLine', 'chest', 'save', 'hardSave', 'rest', 'stretched', 'bedtime']
+};
+
+/* Which voice answers a finished quest. Shrunk always gets the soft one. */
+const QUEST_PRAISE = { 'pool-desk': 'study', 'pool-hard': 'study', 'pool-derive': 'study', 'pool-room': 'study', 'pool-body': 'sport', 'pool-weekend-reset': 'soft' };
+const questPraise = q => q.shrunk ? 'shrunk' : q.tier === 'S' ? (q.phase === 'morning' ? 'morning' : 'small') :
+  QUEST_PRAISE[q.core] || (['morning', 'evening'].includes(q.phase) ? 'soft' : 'core');
+/* Runs and climbs at or past these get the big banner. */
+const HARD = { miles: 5, minutes: 60, grades: ['V5', 'V6', 'V7', 'V8', 'V8+', '5.11', '5.12', '5.13'] };
+const activityPraise = a => a.type === 'Core & Stretch' ? 'stretch' : a.type === 'WARMUP / COOLDOWN' ? 'warmup' :
+  a.kind === 'run' && (a.miles >= HARD.miles || a.minutes >= HARD.minutes) ? 'hardrun' :
+  a.kind === 'climb' && HARD.grades.includes(a.grade) ? 'hardclimb' : a.kind;
+
+/* Picks a line that has not come up lately. recent maps bucket to the last few indices and is the caller's to keep. */
+function pickPraise(bucket, recent = {}, random = Math.random) {
+  const lines = PRAISE[bucket] || PRAISE.small;
+  const seen = Array.isArray(recent[bucket]) ? recent[bucket] : [];
+  const open = lines.map((_, i) => i).filter(i => !seen.includes(i));
+  const index = open[Math.floor(random() * open.length)] ?? 0;
+  recent[bucket] = [...seen, index].slice(-Math.floor(lines.length * 0.6));
+  return lines[index];
+}
+
 const hold = (name, seconds, cue, perSide = true) => ({ name, seconds, cue, perSide });
 const chest = hold('Doorway Chest Stretch', 45, 'Rest your forearm on the frame and gently turn away.');
 const hip = hold('Kneeling Hip-Flexor / Couch Stretch', 45, 'Kneel on one knee, tuck hips under and ease forward.');
@@ -279,8 +743,8 @@ const floorAt = level => FLOORS.filter(f => level >= f.level).length;
 const decor = (id, name, cost, slot, category, desc) => ({ id, name, cost, slot, category, desc, icon: 'san_' + id });
 const SHOP = [
   { id: 'tonic', name: 'Health Tonic', icon: 'potion', cost: 100, desc: 'Restores 35 HP.' },
-  { id: 'shield', name: 'Emergency Defer Shield', icon: 'shield', cost: 220, desc: 'One extra Shield. Hold up to 4 total.' },
-  { id: 'ward', name: 'Soul Ward', icon: 'lantern', cost: 300, desc: 'Absorbs one missed day automatically: no HP or streak loss.' },
+  { id: 'shield', name: 'Emergency Defer Shield', icon: 'shield', cost: 220, desc: 'One extra Shield. You can hold 4.' },
+  { id: 'ward', name: 'Soul Ward', icon: 'lantern', cost: 300, desc: 'Takes the hit for one missed day. HP and streak stay put.' },
   { id: 'tint-cyan', name: 'Cyan Soulfire', icon: 'flame_cyan', cost: 150, tint: 'cyan', desc: 'Flame and camp banner tint.' },
   { id: 'tint-emerald', name: 'Emerald Flame', icon: 'flame_emerald', cost: 200, tint: 'emerald', desc: 'Flame and camp banner tint.' },
   { id: 'tint-ruby', name: 'Blood-Ruby Torch', icon: 'flame_ruby', cost: 250, tint: 'ruby', desc: 'Flame and camp banner tint.' },
@@ -308,5 +772,5 @@ for (const it of COSMETICS) if (it.tint) { it.slot = 'flame'; it.category = 'FLA
 const SLOTS = [...new Set(COSMETICS.map(it => it.slot))];
 const TILE_ICONS = ['star', 'shoe', 'tent', 'scroll', 'pullbar', 'dumbbell', 'chalk', 'russian', 'phys130b', 'phys135b', 'chem', 'bookIcon', 'gear', 'coin', 'heart', 'potion', 'crown', 'lantern'];
 
-window.QDATA = { QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, WEEKEND, CLASSES, MEETINGS, WINDOWS, PLAN, SESSIONS, EXERCISES, STRETCHES, BASELINE, ACTIVITIES, BINGO, SHOP, COSMETICS, SLOTS, FLOORS, floorAt, TILE_ICONS };
+window.QDATA = { XP_CURVE, FUEL, CHEST, OLD_QUEST_TEXT, GUIDES, CUSTOM_GUIDE, guideFor, PRAISE, PRAISE_TIERS, questPraise, activityPraise, pickPraise, QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, WEEKEND, CLASSES, MEETINGS, WINDOWS, PLAN, SESSIONS, EXERCISES, STRETCHES, BASELINE, ACTIVITIES, BINGO, SHOP, COSMETICS, SLOTS, FLOORS, floorAt, TILE_ICONS };
 })();

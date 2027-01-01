@@ -277,6 +277,7 @@ function merge(local, remote, base) {
   });
   out.bingo.lines = [...new Set([...a.bingo.lines, ...b.bingo.lines])];
   out.bingo.focus = newer(a.bingo.focus, b.bingo.focus);
+  const opened = base && liftChests(a, b, base);
   const h = out.hero = { ...newer(a.hero, b.hero) };
   const delta = (l, r, prev) => Math.max(0, l + r - prev);
   if (base) {
@@ -285,7 +286,7 @@ function merge(local, remote, base) {
       else if (same(b.hero[k], base.hero[k])) h[k] = a.hero[k];
     }
     // Banked XP crosses level boundaries; add progress in lifetime level coordinates.
-    const banked = hero => (hero.level - 1) * (100 + (hero.level - 2) * 17.5) + hero.xp;
+    const banked = hero => window.QuestEngine.totalXpForLevel(hero.level) + hero.xp;
     // Offline rollover may have penalized a day saved or protected on the other device.
     const resting = out.days[base.lastDay]?.weekendRest?.on;
     const missed = (x, y) => x.lastDay === window.QuestEngine.addDays(base.lastDay, 1) &&
@@ -329,9 +330,12 @@ function merge(local, remote, base) {
     h.level = 1;
     while (h.level < 999 && progress >= window.QuestEngine.need(h.level)) progress -= window.QuestEngine.need(h.level++);
     h.xp = progress;
+    mergeChests(h, a, b, base, opened);
   } else {
     if (!a.hero.u && !b.hero.u && a.hero.life > b.hero.life) Object.assign(h, a.hero);
     for (const k in out.cat) out.cat[k] = Math.max(a.cat[k], b.cat[k]);
+    // Without a common save the newer hero wins whole, but it may only have assumed these were opened.
+    wait(h, [...a.hero.pendingChests, ...b.hero.pendingChests].filter(l => assumed(h, l)));
   }
   maxFields(h, a.hero, b.hero, ['best', 'life', 'saves']);
   const floor = window.QDATA.floorAt(h.level);
@@ -339,7 +343,73 @@ function merge(local, remote, base) {
   return out;
 }
 
+// An opened chest always has a payout on record. Without one, the level was only assumed
+// claimed because that device levelled up before chests existed, so a waiting chest wins.
+const reallyOpened = hero => hero.claimedChests.filter(l => hero.chestPaid[l]);
+const assumed = (hero, l) => hero.claimedChests.includes(l) && !hero.chestPaid[l];
+const ascending = set => [...new Set(set)].sort((x, y) => x - y);
+function wait(h, levels) {
+  h.pendingChests = ascending([...h.pendingChests, ...levels]);
+  h.claimedChests = h.claimedChests.filter(l => !levels.includes(l));
+}
+// Take chest shields and wards off each side so the rest can merge. mergeChests puts them back once.
+function liftChests(a, b, base) {
+  const Q = window.QuestEngine, had = new Set(reallyOpened(base.hero)), opened = new Map();
+  for (const { hero } of [a, b]) for (const l of reallyOpened(hero)) {
+    if (had.has(l)) continue;
+    const paid = hero.chestPaid[l], gave = {};
+    for (const key of ['extra', 'wards']) {
+      gave[key] = Q.chestBonus(l)[key] && granted(paid, l, key);
+      if (gave[key]) hero[key]--;
+    }
+    opened.set(l, [...opened.get(l) || [], { paid, gave }]);
+  }
+  return opened;
+}
+// A chest opened on both devices pays once, and an unopened one is never lost.
+function mergeChests(h, a, b, base, opened) {
+  const Q = window.QuestEngine, C = window.QDATA.CHEST;
+  h.chestPaid = { ...base.hero.chestPaid };
+  for (const l of ascending(opened.keys())) {
+    const copies = opened.get(l), single = copies.length === 1;
+    let paid = single ? copies[0].paid : Q.chestGold(l);
+    for (const [key, max] of [['extra', C.maxExtra], ['wards', C.maxWards]]) {
+      if (!Q.chestBonus(l)[key]) continue;
+      if (!copies.some(c => c.gave[key])) { if (!single) paid += C.overflow[key]; }
+      else if (h[key] < max) h[key]++;
+      else paid += C.overflow[key];
+    }
+    h.gold += paid - copies.reduce((n, c) => n + c.paid, 0);
+    h.chestPaid[l] = paid;
+  }
+  for (const key of ['gold', 'extra', 'wards']) h[key] = Math.max(0, h[key]);
+  const sides = [a.hero, b.hero, base.hero], done = new Set(Object.keys(h.chestPaid).map(Number));
+  const pending = new Set(sides.flatMap(x => x.pendingChests).filter(l => !done.has(l)));
+  for (const l of sides.flatMap(x => x.claimedChests)) if (!pending.has(l)) done.add(l);
+  for (let l = 2; l <= h.level; l++) if (!done.has(l)) pending.add(l);
+  h.claimedChests = ascending(done);
+  h.pendingChests = ascending(pending);
+}
+// True when that chest handed over the item itself instead of its overflow gold.
+function granted(paid = 0, level, key) {
+  const Q = window.QuestEngine, over = window.QDATA.CHEST.overflow, extra = paid - Q.chestGold(level);
+  return extra !== over[key] && extra !== over.extra + over.wards;
+}
+
 class SyncError extends Error {}
+// A v1.5 device drops the chest fields when it writes, and assumes every chest was opened once it upgrades.
+// Put back what the other copy knows, or waiting chests would vanish.
+function recoverChests(state, known, ancestor) {
+  const h = state.hero, k = known?.hero;
+  if (!k) return state;
+  for (const l of reallyOpened(k)) if (assumed(h, l) || ancestor && h.pendingChests.includes(l)) {
+    h.chestPaid[l] = k.chestPaid[l];
+    h.pendingChests = h.pendingChests.filter(x => x !== l);
+    h.claimedChests = ascending([...h.claimedChests, l]);
+  }
+  wait(h, h.claimedChests.filter(l => assumed(h, l) && (k.pendingChests.includes(l) || ancestor && l > k.level && !k.claimedChests.includes(l))));
+  return state;
+}
 function readFile(gist) {
   const file = gist?.files?.[FILE];
   if (gist?.public !== false) throw new SyncError('Choose a secret Gist. Public Gists cannot be used.');
@@ -461,7 +531,8 @@ function create(engine, storage, notify, request = fetch) {
         const path = '/' + gistId;
         remote = await api(token, path);
         check();
-        const original = snapshot(readFile(remote));
+        const file = readFile(remote);
+        const original = snapshot(file);
         const saved = read(BASE);
         submitted = snapshot(engine.S);
         const device = submitted.syncMeta.deviceId;
@@ -471,9 +542,11 @@ function create(engine, storage, notify, request = fetch) {
         const acknowledged = previous?.pending && original.syncMeta.receipts[device] === previous.receipt;
         const ancestor = acknowledged ? previous.pending : previous?.state;
         const base = ancestor ? snapshot(ancestor) : null;
+        const fetched = snapshot(file);
+        recoverChests(original, base || submitted, !!base);
         const unchanged = config?.gistId === gistId && remote.updated_at === config.lastRemoteUpdated && !dirty && base && same(submitted, base);
         result = unchanged ? original : reconcile(submitted, original, base);
-        if (!same(result, original)) {
+        if (!same(result, fetched)) { // Recovered chests are worth a push on their own.
           // Gists have no atomic compare-and-swap. Detect intervening revisions
           // from PATCH history and reconcile their changes against the GET.
           const version = remote.history?.[0]?.version;
@@ -487,7 +560,7 @@ function create(engine, storage, notify, request = fetch) {
           if (version && parent && parent !== version && /^[0-9a-f]+$/i.test(parent)) {
             const missed = await api(token, path + '/' + parent);
             check();
-            const concurrent = snapshot(readFile(missed));
+            const between = readFile(missed), concurrent = recoverChests(snapshot(between), original, true);
             const current = await api(token, path);
             check();
             result = reconcile(snapshot(readFile(current)), concurrent, original);

@@ -133,11 +133,12 @@ test('payout caps, renamed Bingo tiles and the 20 minute sport gate', () => {
   fresh();
   const sport = minutes => E.logActivity({ kind: 'sport', type: 'Tennis', minutes, intensity: 'Moderate' });
   sport(15);
-  assert.equal(E.gate().ok, false);
+  assert.deepEqual([E.gate().anchor, E.fuelFor().total], [false, 0]);
   const r = sport(120);
   assert.deepEqual([r.a.xp, r.a.dmg, r.a.gold], [40, 30, 6]);
-  assert.ok(E.gate().ok);
+  assert.deepEqual([E.gate().anchor, E.fuelFor().total], [true, 3]);
   assert.equal(sport(180).a.xp, 0);
+  assert.equal(E.fuelFor().total, 3);
   E.S.bingo.tiles[0].short = 'ANOTHER GOAL';
   run('RUN CLUB');
   assert.equal(E.S.bingo.tiles[0].count, 0);
@@ -160,6 +161,8 @@ test('penalty requires movement or learning plus two quests, reclaims soul only 
   for (const q of E.today().quests.slice(0, 2)) { E.shrinkQuest(q.id); E.completeQuest(q.id); }
   assert.equal(E.lightCampfire(), null);
   assert.equal(run().a.xp, 19);
+  assert.equal(E.lightCampfire(), null);
+  E.completeLearn('chem');
   assert.equal(E.lightCampfire().soul, 30);
   assert.equal(E.S.hero.cursed, false);
 });
@@ -214,7 +217,7 @@ test('weekend rest is per game day and prevents misses and Sunday strikes withou
   assert.equal(E.toggleWeekendRest(), false);
 });
 
-test('morning anchors reflect actual work, including undo, without changing the save gate', () => {
+test('morning anchors reflect actual work, including undo', () => {
   fresh({ lastDay: '2027-01-09' });
   assert.equal(E.compass().anchor, false);
   run();
@@ -226,7 +229,7 @@ test('morning anchors reflect actual work, including undo, without changing the 
   E.undoLearn('chem');
   const [a, b] = E.today().quests;
   E.shrinkQuest(a.id); E.completeQuest(a.id);
-  assert.ok(E.gate().ok && !E.compass().anchor);
+  assert.equal(E.compass().anchor, false);
   E.completeQuest(b.id);
   assert.ok(E.compass().anchor);
   E.undoQuest(b.id);
@@ -275,7 +278,8 @@ test('stretch checks never gate workouts; one daily bonus before or after finish
   assert.ok(E.finishSession(1, 'H'));
   for (let i = 0; i < 3; i++) assert.equal(E.toggleStretch(1, 'H', i).bonus, null);
   assert.equal(E.S.hero.loose, 120);
-  E.lightCampfire(); E.load(start);
+  E.completeLearn('chem'); E.completeLearn('russian');
+  assert.ok(E.lightCampfire()); E.load(start);
   assert.equal(E.toggleStretch(1, 'P', 0), null);
   E.settle(E.addDays(start, 1));
   assert.ok(E.repeatSession(1, 'P'));
@@ -285,15 +289,15 @@ test('stretch checks never gate workouts; one daily bonus before or after finish
   assert.equal(E.toggleStretch(1, 'P', 2).bonus.a.xp, 10);
 });
 
-test('15-minute light Core & Stretch counts for the save gate, not a workout or stretch bonus', () => {
+test('15-minute light Core & Stretch is half a fuel of mobility, not a workout, anchor or stretch bonus', () => {
   fresh();
   E.logActivity({ kind: 'sport', type: 'Core & Stretch', minutes: 15, intensity: 'Light' });
   E.load(start);
-  assert.equal(E.gate().ok, true);
+  assert.deepEqual([E.fuelFor().total, E.gate().anchor], [0.5, false]);
   assert.equal(E.today().workouts, 0);
   assert.equal(E.today().stretchBonus, null);
   assert.equal(E.undoActivity(E.today().activities[0].id), true);
-  assert.equal(E.gate().ok, false);
+  assert.equal(E.fuelFor().total, 0);
 });
 
 test('gym set counts follow the selected finisher, without changing progressions or Home', () => {
@@ -395,6 +399,134 @@ test('weekly bosses have distinct pixel silhouettes, not just different palette 
     return alpha.join(',');
   });
   assert.equal(new Set(masks).size, 11);
+  const all = [...QDATA.ENCOUNTERS, QDATA.TRAINING_BOSS, ...QDATA.ROAMING];
+  assert.equal(new Set(all.map(e => Sprites.SPR['boss_' + e.sprite]?.rgba.filter((_, i) => i % 4 === 3).join(','))).size, 16);
   const icons = QDATA.SHOP.map(it => Sprites.SPR[it.icon].rgba.join(','));
   assert.equal(new Set(icons).size, icons.length);
+});
+
+const sat = '2027-01-09';
+const quests = (...tiers) => E.today().quests = tiers.map((tier, i) => ({ id: 'q' + i, core: 'c' + i, title: 'Quest', shrink: '', phase: 'campus', tier, roll: 1 }));
+const finish = (...ids) => ids.forEach(i => E.completeQuest('q' + i));
+
+test('weekday fuel needs 6 and a real anchor; capped sources cannot be spammed', () => {
+  fresh(); quests('L', 'L', 'M', 'M', 'S');
+  finish(0, 1, 2, 3, 4);
+  assert.deepEqual([E.fuelFor().total, E.gate().ok, E.lightCampfire()], [6.5, false, null]);
+  fresh(); quests('M', 'M', 'L', 'M');
+  E.completeLearn('chem'); finish(0, 1);
+  assert.equal(E.gate().ok, false);
+  finish(2);
+  assert.deepEqual([E.fuelFor().total, E.gate().ok], [6, true]);
+  assert.ok(E.lightCampfire());
+  fresh(); quests('L', 'M', 'M');
+  workout(); finish(0);
+  assert.deepEqual([E.fuelFor().total, E.gate().ok], [5, false]);
+  finish(1);
+  assert.deepEqual([E.fuelFor().total, E.gate().ok], [6, true]);
+  fresh(); quests('M');
+  E.today().sprints = 20;
+  for (let i = 0; i < 5; i++) { run('WARMUP / COOLDOWN'); E.logActivity({ kind: 'sport', type: 'Core & Stretch', minutes: 20 }); }
+  assert.deepEqual([E.fuelFor().total, E.gate().anchor], [3, false]);
+  E.toggleLiving();
+  for (const c of QDATA.CLASSES) E.completeLearn(c.id);
+  assert.deepEqual([E.fuelFor().parts.learn, E.fuelFor().parts.living], [8, 1]);
+});
+
+test('a cursed day also needs two quests and can be escaped on shrunk ones', () => {
+  fresh(); quests('M', 'M', 'M'); E.S.hero.cursed = true;
+  for (const c of ['chem', 'russian', 'phys130b']) E.completeLearn(c);
+  assert.deepEqual([E.fuelFor().total, E.gate().ok], [6, false]);
+  E.shrinkQuest('q0'); E.shrinkQuest('q1'); finish(0, 1);
+  assert.equal(E.gate().ok, true);
+  assert.ok(E.lightCampfire().uncursed);
+});
+
+test('weekends need 4 of 6 quests plus movement, or gentle recovery in Rest Mode', () => {
+  const weekend = (...tiers) => { stored = null; E.load(sat); quests(...tiers); };
+  weekend('M', 'M', 'M', 'M', 'M', 'M'); finish(0, 1, 2);
+  run();
+  assert.deepEqual([E.gate().needQuests, E.gate().ok], [4, false]);
+  finish(3);
+  assert.equal(E.gate().ok, true);
+  E.undoActivity(E.today().activities[0].id);
+  assert.equal(E.gate().ok, false);
+  E.toggleWeekendRest();
+  assert.equal(E.gate().ok, false);
+  E.toggleStretch(1, 'L', 0);
+  assert.equal(E.gate().ok, true);
+  E.toggleStretch(1, 'L', 0);
+  assert.ok(E.restCheckIn()); E.load(sat);
+  assert.deepEqual([E.gate().mode, E.gate().ok, E.restCheckIn()], ['rest', true, false]);
+  weekend('M', 'M', 'M'); run(); finish(0, 1);
+  assert.deepEqual([E.gate().needQuests, E.gate().ok], [2, true]);
+});
+
+test('the holiday Rest Shrine keeps its lenient save and never costs anything', () => {
+  const mlk = '2027-01-18';
+  stored = null; E.load(mlk); quests('M', 'M'); E.S.created = start;
+  assert.equal(E.gate().mode, 'holiday');
+  E.shrinkQuest('q0'); finish(0);
+  assert.equal(E.gate().ok, true);
+  assert.deepEqual(E.settle(E.addDays(mlk, 1)).map(x => x.type), ['rest']);
+  assert.equal(E.S.hero.hp, 100);
+});
+
+test('the XP curve rises every level and totals match banking, across multi-level jumps', () => {
+  fresh();
+  for (let l = 1; l < 60; l++) assert.ok(E.need(l + 1) > E.need(l));
+  E.S.hero.loose = E.totalXpForLevel(7) + 5;
+  E.today().saved = true;
+  assert.deepEqual(E.lightCampfire().levels, [2, 3, 4, 5, 6, 7]);
+  assert.deepEqual([E.S.hero.level, E.S.hero.xp], [7, 5]);
+  assert.deepEqual(E.S.hero.pendingChests, [2, 3, 4, 5, 6, 7]);
+});
+
+test('a v1.5 save keeps its XP under the new curve and only earns chests from here on', () => {
+  fresh({ v: 2, lastDay: start, hero: { level: 6, xp: 274, gold: 90 }, nextGym: 'L', prs: [{ d: start, k: 'pull', r: 6 }],
+    days: { [start]: { made: true, quests: [{ id: 'x', title: 'Mine', core: 'pool-bed', done: true }] } },
+    templates: [{ id: 'pool-bed', title: "Make bed immediately so you don't crawl back in", shrink: 'My own words', pool: true }], poolsReady: true });
+  assert.deepEqual([E.S.hero.level, E.S.hero.xp], [7, 274 - E.need(6)]);
+  assert.deepEqual([E.S.hero.pendingChests, E.S.hero.claimedChests], [[7], [2, 3, 4, 5, 6]]);
+  assert.deepEqual([E.S.nextGym, E.S.prs[0].r, E.today().quests[0].title, E.S.hero.gold], ['L', 6, 'Mine', 90]);
+  assert.equal(E.S.templates[0].shrink, 'My own words');
+  assert.equal(E.S.templates[0].title, QDATA.QUESTS.find(q => q.id === 'pool-bed').title);
+  E.save(); E.load(start);
+  assert.deepEqual([E.S.hero.level, E.S.hero.pendingChests], [7, [7]]);
+});
+
+test('each chest pays once, survives reload and hollow level loss, and turns capped items into gold', () => {
+  fresh(); const h = () => E.S.hero;
+  E.bank(E.totalXpForLevel(4)); E.save(); E.load(start);
+  assert.equal(E.claimChest(9), null);
+  assert.deepEqual([E.claimChest().level, E.claimChest(3).extra, h().extra], [2, 1, 1]);
+  const gold = h().gold; E.load(start);
+  assert.equal(E.claimChest(3), null);
+  assert.equal(h().gold, gold);
+  h().level = 2; h().xp = 0;
+  E.bank(E.need(2) + E.need(3));
+  assert.deepEqual(h().pendingChests, [4]);
+  h().extra = 2; h().wards = 3; h().hollow = { trial: 0 }; h().hp = 20;
+  E.bank(E.totalXpForLevel(15) - E.totalXpForLevel(4));
+  const r = E.claimChest(15);
+  assert.deepEqual([r.gold, r.hp, h().extra, h().wards], [E.chestGold(15) + 110 + 150, 0, 2, 3]);
+});
+
+test('every exercise and swap has a full guide, and a custom swap still gets one', () => {
+  const moves = Object.values(QDATA.EXERCISES).flatMap(x => [x, ...x.swaps]);
+  for (const { name } of moves) {
+    const g = QDATA.GUIDES[name];
+    assert.ok(g && g.growth && g.setup.length >= 2 && g.cues.length >= 2, name);
+  }
+  assert.equal(QDATA.guideFor('Zercher Something'), QDATA.CUSTOM_GUIDE);
+});
+
+test('praise never repeats back to back and keeps "good boy" off the fire lines', () => {
+  const buckets = Object.values(QDATA.PRAISE_TIERS).flat();
+  assert.deepEqual(buckets.sort(), Object.keys(QDATA.PRAISE).sort());
+  for (const b of buckets) {
+    const recent = {}; let last;
+    for (let i = 0; i < 60; i++) { const line = QDATA.pickPraise(b, recent); assert.notEqual(line, last); last = line; }
+  }
+  for (const b of ['workout', 'pr', 'reps', 'hardrun', 'combo', 'boss']) assert.doesNotMatch(QDATA.PRAISE[b].join(' '), /good boy/i);
 });

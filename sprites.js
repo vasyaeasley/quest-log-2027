@@ -1948,6 +1948,239 @@ beast('dragon', 1, `
   stamp(g, 30, 32, `...........7 .........78 ........89 ......778 .....778 ..67778 677778`);
 });
 
+/* --- camp encounters --- */
+// Oaken Sparring Post: a hewn log in iron hoops, straw sleeves and a rune someone carved for luck.
+beast('dummy', 2, `
+  ......hg
+  .....jih
+  ..eeeddd
+  .edccccb
+  edCDDDEE
+  dCDEEDDE
+  cCDEDKKD
+  cCDDKo!K
+  cCCDKmoK
+  cBCDDKKD
+  bCCDDDCD
+  .BCCDCKK
+  .BBCDDCC
+  ..BBCCCC
+  ...eddcc
+  .....dcbbbb
+  ....jl....eddccc
+  ..IGljiIGGeDDDED
+  .IGFGIGFIGdCEDDE
+  CDEDCDEDCDcCDEDD
+  EDDCEDDCEDcCDDED
+  BCBBCBBCBBbBCDDD
+  .GFIGFIGFG.eeddd
+  ..F.GF.I.F.dcccb
+  ....F..G...CDEoo
+  ...........CDo!D
+  ...........CD!DE
+  ...........CDo!D
+  ...........BCDoo
+  ...........BCDDE
+  ...........eeddd
+  ...........dcccb
+  ...........BCDED
+  ...........BCDDE
+  ...........BBCDD
+  .....ddc..edBCDD
+  ....edccbeddcbCD
+  ...eddcbdddccbbb
+  ..eddcccccccccbb
+  ..bbbbbbbbbbaaaa
+`, g => {
+  stamp(g, 34, 15, `.eee. e434e 43W34 e434e .eee.`);
+  stamp(g, 36, 20, `.c .b`);
+  stamp(g, 24, 4, `e .d b`);
+});
+
+// Wandering Golem: river stones balanced into a walker, a dead tree on its back and a lantern in hand.
+beast('cairn', 1, `
+  ....C
+  C...CB
+  .C.CB.
+  .BCB..
+  ..CB.FGGI
+  ..BCFGGIII
+  ...FGGIIHI
+  ...FGGGIII
+  ...FKKKFGG
+  ...FK9WKFG
+  ...FFKKFFG
+  ....FFGGKK
+  .....FFGGG
+  ..bccd.FFF
+  .bccdde.bccdd
+  bccdddeebccdde
+  bbccddddcccdde
+  .bbcccddbbccdd
+  ..bbbcc.abbbcc
+  .FGG...FGGGIII
+  FGGII.FGGGIIIH
+  FGGGIFGGGGIIII
+  FFGGGFFGGGGIII
+  .FFF..FFFGGGGG
+  .ccd...FFFFFFF
+  bccde.bccddee
+  bccdd.bbccddd
+  bbccd..bbbbcc
+  .bbb..FGGII
+  FGGI.FGGGIII
+  FGGGIFGGGGII
+  FFGGGFFFGGG
+  .FFFF.FFFFF
+  .....bccdde
+  ....bccddde
+  ...bbccdddd
+  ..bccdbbccc
+  ..bbccd.
+  .bbbbccc.
+`, g => {
+  stamp(g, 33, 27, `.hih. hihih K9W0K K090K K989K hihih .hhh.`);
+  stamp(g, 7, 20, `r.s .r`);
+  stamp(g, 27, 15, `s rs r`);
+});
+
+// Stray Wraith: no crown, no court. A travelling cloak, a long scarf and a candle that will not go out.
+beast('stray', 2, `
+  ......LM
+  ....LLMMN
+  ...LMMMNN
+  ..LMMNNNP
+  ..LMMNNPP
+  .LLMMKKKK
+  .LMMKKkkk
+  .LMKKkkkk
+  LLMKKk!?k
+  LLMKKk?!k
+  LLMKKkkkk
+  .LMMKKkkk
+  .LLMMKKKK
+  ..234444455
+  .2334444445
+  .22333334444
+  ..222222333
+  .LLMMMMMM
+  LLMMMNNNN
+  LMMMNNNPN
+  LMMNNNPPN
+  LLMMNNNPPNN
+  LLMMMNNNNPN
+  LLLMMMNNNNN
+  .LLMMMNNNNNN
+  .LLMMMMNNNNP
+  .LLLMMMMNNNP
+  ..LLMMMMMNNN
+  ..LLLMLMMMNN
+  ...LLL.LMMMN
+  ...LL..LLMMM
+  ....L...LLMM
+  ....L...LL.M
+  .........L.L
+  .........L..
+`, g => {
+  stamp(g, 31, 16, `234. 3443 .2344 ..2344 ...233 ....23 ....3 ...2`);
+  stamp(g, 4, 17, `..W. .W0. .090 .98. IHHI IHHF IHHF IHHF dffc .cb.`);
+  stamp(g, 8, 26, `k.kk kKkk .kK`);
+  stamp(g, 27, 24, `k kk .k`);
+});
+
+// Rusted Automaton: a boiler on one wheel, pipes for a mouth and a flag from a war nobody remembers.
+beast('rustbot', 1, `
+  ......d
+  ......c
+  ......b
+  ...677778
+  ..67788899
+  .6778DDDDD
+  .678DKKKKK
+  .67DKaaaaa
+  .67DKa3*aa
+  .67DK2*+3a
+  .66DKa23aa
+  ..66DKKKKK
+  ...6677777
+  .....bcdd
+  ..6777788888
+  .67CCDDDDEEE
+  67CDd67777888
+  6CDdc67788899
+  6CD..677KKKKK
+  CDc..67K98989
+  CDb..67KKKKKK
+  CD...67K89898
+  cd...677KKKKK
+  dc...66777788
+  ed...bccddeee
+  d.d..66677777
+  c.c...6667777
+  .......bbccdd
+  ........bccdd
+  ........6CDDE
+  ......bccdddee
+  .....bcaaaaaaa
+  ....bcabcccddd
+  ....bcabcKKKKd
+  ....bcabcKjiKd
+  ....bcabcKihKd
+  ....bcabcKKKKd
+  ....bbcabcccdd
+  .....bbcaaaaaa
+  ......bbbcccdd
+`, g => {
+  stamp(g, 26, 1, `.33344 .23334 .2233 .2.2`);
+  stamp(g, 25, 1, `e e d d c c`);
+  stamp(g, 33, 24, `.ed. e..d d..c .cb.`);
+  stamp(g, 10, 14, `t rs .r`);
+  stamp(g, 27, 18, `8 7 6`);
+});
+
+// Feral Chimera: one skull mask, a split mane and far too many teeth, crouched to spring.
+beast('feral', 2, `
+  I.........
+  GI........
+  .GI.......
+  .FGI...u..
+  ..FGI..tu.
+  ..FFGI.stu
+  ...FFGIrstu..
+  ...2.FGGrstut
+  ..23..FHHIrstu
+  .234.FHHHHIIrs
+  .2334FHKKKHHIH
+  22334GHK93KHHH
+  .2334GHK33KHHH
+  .22334GHKKHHIG
+  222334FGHHHIKK
+  .22334FFGHHHHH
+  ..223342KHKHHK
+  ..22334.KfKffK
+  .qrs2332KKKKKK
+  qrst23342f2f22
+  qrstt2233f4f43
+  qqrstt22233333
+  .qrrstt2222222
+  qqrrsttsrrssst
+  qrrsrstttsrrss
+  qrrrqrsttts.rr
+  qqrq.qrsttssrr
+  .qrr.qqrsttt..
+  .qrr..qqrrst..
+  .qrrs..qqrr...
+  ..qrrs..qqr...
+  ..qrrss..qrs..
+  ..qqrrs..qrrs.
+  .Iqqrrs.IqrrssI
+  .HIHIHI.HIHIHI.
+`, g => {
+  stamp(g, 34, 18, `....34 ...344 ..3443 .rsst. rsst.. .rrs.. ..rss. ...rs.`);
+  stamp(g, 38, 15, `f.f 343 .3.`);
+  stamp(g, 19, 14, `2 3 2`);
+});
+/* --- end camp encounters --- */
 // A coiled tail, overlapping carapace plates and an upright pair of sickle jaws.
 const carapace = `
   ...ljjii
@@ -1957,10 +2190,10 @@ const carapace = `
   .gCBCBCggg
   iC.gBBBg.Ch
   h.........g`;
-function centipede(frame) {
+function centipede(phase = 0) {
   const g = blank(BOSS_SIZE);
-  for (const [x, y] of [[2, 22], [1, 26], [3, 30], [8, 33], [14, 35], [20, 35], [26, 33], [31, 30], [32, 26], [30, 22], [26, 20], [21, 19], [16, 18]]) {
-    stamp(g, x, y + (frame && x % 2 ? -1 : 0), carapace);
+  for (const [n, [x, y]] of [[2, 22], [1, 26], [3, 30], [8, 33], [14, 35], [20, 35], [26, 33], [31, 30], [32, 26], [30, 22], [26, 20], [21, 19], [16, 18]].entries()) {
+    stamp(g, x, y - (phase && Math.sin(phase + n * 0.8) > 0.35 ? 1 : 0), carapace);
   }
   stamp(g, 2, 12, `...i ..jh .jh .ih ih ig ggi .hh ..i .ji .ijh`);
   const head = `
@@ -1990,11 +2223,10 @@ function centipede(frame) {
     ...li..
     ...i.`;
   const mask = head.trim().split(/\s+/).map(r => r.padStart(12, '.'));
-  stamp(g, 8 + frame, 1, mirror(grid(mask, 'jaws')).map(r => r.join('')).join(' '));
+  stamp(g, 8 + Math.round(1.3 * Math.sin(phase)), 1 + (Math.cos(phase) < -0.5 ? 1 : 0), mirror(grid(mask, 'jaws')).map(r => r.join('')).join(' '));
   return g;
 }
-add('boss_centipede', centipede(0));
-add('centipedeCoil', centipede(1));
+add('boss_centipede', centipede());
 BOSSES.push('centipede');
 
 // Bake crisp poses once. The base sprite is also the still pose for trophies and reduced motion.
@@ -2094,6 +2326,47 @@ animateBoss('dragon', 5, (g, i, phase) => {
   stamp(g, 21 + Math.round(Math.sin(phase) * 2), 32 + i, '9W 98 8');
 });
 
+/* --- camp idles --- */
+const slide = (g, x, w, y, dx, dy = 0) => {
+  const from = clone(g);
+  for (let r = y[0]; r <= y[1]; r++) for (let i = 0; i < w; i++) g[r][x + i] = from[r - dy]?.[x + i - dx] ?? '.';
+};
+// Still rocking from the last thing that hit it.
+animateBoss('dummy', 7, (g, i, phase) => {
+  for (let y = 0; y < 36; y++) {
+    const dx = Math.round(2.4 * Math.sin(phase) * (36 - y) / 36);
+    if (dx) slide(g, 0, 44, [y, y], dx);
+  }
+  if (i % 4 === 2) stamp(g, i === 2 ? 23 : 17, 26, 'W .! W');
+});
+animateBoss('cairn', 3, (g, i) => {
+  if (i > 2 && i < 6) slide(g, 9, 26, [0, 12], 0, -1);
+  if (i) stamp(g, 34, 29, ['9W0 090 989', '090 9W9 890', '900 0W0 999'][i % 3]);
+  if (i > 3) stamp(g, 12, 9 + i * 3, 'f d');
+});
+animateBoss('stray', 7, (g, i, phase) => {
+  for (let y = 30; y < 38; y++) {
+    const dx = Math.round(1.4 * Math.sin(phase + y / 3) - 1.4 * Math.sin(y / 3));
+    if (dx) slide(g, 8, 28, [y, y], dx);
+  }
+  if (i % 4 > 1) slide(g, 35, 7, [18, 24], 0, -1);
+  if (i % 2) slide(g, 4, 5, [17, 18], i % 4 === 1 ? 1 : -1);
+  if (i === 6) for (const x of [18, 23]) stamp(g, x, 10, 'kkk kkk');
+});
+animateBoss('rustbot', 6, (g, i) => {
+  if (i % 4 > 1) slide(g, 28, 4, [1, 4], 0, 1);
+  if (i) stamp(g, 17, 20, [3, 4, 5].includes(i) ? '0W90W90W90' : '9890998909');
+  if (i % 2) for (const x of [17, 24]) stamp(g, x, 34, 'hg gh');
+  if (i > 1) stamp(g, 14 - (i >> 1), 7 - i, i % 2 ? '.e e.' : 'd. .e');
+});
+animateBoss('feral', 5, (g, i, phase) => {
+  const dx = Math.round(1.5 * Math.sin(phase));
+  if (dx) slide(g, 33, 11, [14, 21], dx > 0 ? 0 : 1, dx > 0 ? -1 : 0);
+  if (i === 5) for (const x of [16, 26]) stamp(g, x, 14, 'KK KK');
+  if (i % 4 > 1) stamp(g, 21, 24, '33 .2');
+});
+animateBoss('centipede', 8, (g, i, phase) => i ? centipede(phase) : g);
+/* --- end camp idles --- */
 for (const k in PROP) add('p_' + k, padGrid(grid(PROP[k], k), 1));
 const flameSets = {};
 for (const t in FLAME_TINT) {
@@ -2795,11 +3068,10 @@ class BossActor {
     const since = t - this.hurtAt, hurt = !still && since >= 0 && since < 0.42;
     const jx = hurt ? (Math.floor(since * 24) % 2 ? 2 : -2) : 0;
     const idle = idlePoses[this.kind];
-    const pose = !still && idle ? idle.frames[Math.floor(t * idle.speed) % idle.frames.length] :
-      !still && this.kind === 'centipede' && Math.sin(t * 6) > 0 ? SPR.centipedeCoil : SPR[name];
+    const pose = !still && idle ? idle.frames[Math.floor(t * idle.speed) % idle.frames.length] : SPR[name];
     const src = hurt && Math.floor(since * 14) % 2 === 0 ? flashOf(name, since < 0.16 ? '#fff8e0' : '#e83b4a') : frameOf(pose);
     /* breathing: the upper body lifts one pixel more than the base */
-    const lift = ['wraith', 'lich', 'automaton', 'serpent'].includes(this.kind) ? bob : 0;
+    const lift = ['wraith', 'lich', 'automaton', 'serpent', 'stray'].includes(this.kind) ? bob : 0;
     c.drawImage(src, 0, 30, 44, 14, 3 + jx, 33 - lift, 44, 14);
     c.drawImage(src, 0, 0, 44, 30, 3 + jx, 3 - lift - bob, 44, 30 + bob);
     if (hurt && since < 0.32) {
@@ -2873,7 +3145,8 @@ function drawPenalty(canvas, t = 0) {
   disk(c, '#671226', 95, 93, 7, 6);
   disk(c, '#2b0a1c', 95, 94, 5, 7);
   const sway = Math.round(Math.sin(t * 2) * 3);
-  c.drawImage(canvasOf(Math.sin(t * 6) > 0 ? 'centipedeCoil' : 'boss_centipede'), 52 + sway, 11 + Math.round(Math.sin(t * 4)), 88, 88);
+  const crawl = idlePoses.centipede;
+  c.drawImage(frameOf(crawl.frames[Math.floor(t * crawl.speed) % crawl.frames.length]), 52 + sway, 11 + Math.round(Math.sin(t * 4)), 88, 88);
   for (let i = 0; i < 58; i++) {
     const x = (hash(i, 51) * 217 + t * (33 + hash(i, 52) * 46)) % 217 - 25;
     const y = hash(i, 65) * 107 + Math.sin(t * 2 + i) * 4;
@@ -3054,5 +3327,5 @@ function drawNight(canvas, level, progress, t = 0) {
   nightFire(c, p, t);
 }
 
-window.Sprites = { PAL, SPR, BOSSES, img, url, canvasOf, toCanvas, texture, Diorama, BossActor, drawHero, drawPenalty, drawNight, problems, FLAME_TINTS: Object.keys(FLAME_TINT) };
+window.Sprites = { PAL, idlePoses, SPR, BOSSES, img, url, canvasOf, toCanvas, texture, Diorama, BossActor, drawHero, drawPenalty, drawNight, problems, FLAME_TINTS: Object.keys(FLAME_TINT) };
 })();

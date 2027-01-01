@@ -240,8 +240,8 @@ test('two offline completions of the same class grant one award alongside indepe
 test('a campfire saved on the Mac overrides a stale offline miss, retaining new loose XP', () => {
   use();
   E.S.created = '2027-01-04';
-  E.S.hero.xp = 90;
-  E.completeLearn('chem');
+  E.S.hero.xp = 70;
+  for (const c of ['chem', 'russian', 'phys130b']) E.completeLearn(c);
   for (const q of E.today().quests.slice(0, 2)) E.completeQuest(q.id);
   const base = copy();
   assert.ok(E.lightCampfire());
@@ -379,4 +379,109 @@ test('Winter Compass follows the seven daily routes, Wednesday Zoom, MLK and the
   assert.equal(at(10, 30).nudge, false);
   assert.equal(E.compass('2027-01-08').route[0].title, 'New class');
   assert.deepEqual(E.S.schedule.russian, [5]);
+});
+
+const climbTo = (level, extra = 0) => { const h = E.S.hero; E.bank(E.totalXpForLevel(level) + extra - E.totalXpForLevel(h.level) - h.xp); E.save(); };
+
+test('two devices levelling offline add banked XP exactly and keep one chest per level', () => {
+  use(); climbTo(3, 20); E.claimChest(2);
+  const base = copy();
+  climbTo(5, 10); E.claimChest(3);
+  const a = copy();
+  use(device(base));
+  climbTo(8, 1); E.claimChest(3); E.claimChest(5); E.claimChest(6);
+  const b = copy();
+  for (const merged of [Q.merge(a, b, base), Q.merge(b, a, base)]) {
+    const h = E.normalize(merged, day).hero, total = x => E.totalXpForLevel(x.level) + x.xp;
+    assert.equal(total(h), total(a.hero) + total(b.hero) - total(base.hero));
+    assert.ok(h.xp < E.need(h.level));
+    assert.deepEqual(h.claimedChests, [2, 3, 5, 6]);
+    assert.deepEqual(h.pendingChests, Array.from({ length: h.level - 1 }, (_, i) => i + 2).filter(l => ![2, 3, 5, 6].includes(l)));
+    assert.equal(h.gold, [2, 3, 5, 6].reduce((n, l) => n + E.chestGold(l), 0));
+    assert.deepEqual([h.extra, h.wards], [2, 1]);
+  }
+});
+
+test('different chest shields from two devices both count, with the overflow paid in gold', () => {
+  use(device({ hero: { level: 1, extra: 1, claimedChests: [] } })); climbTo(6);
+  const base = copy();
+  E.claimChest(3);
+  const a = copy();
+  use(device(base)); E.claimChest(6);
+  const h = Q.merge(a, copy(), base).hero;
+  assert.equal(h.extra, 2);
+  assert.equal(h.gold, E.chestGold(3) + E.chestGold(6) + QDATA.CHEST.overflow.extra);
+});
+
+test('a v1.5 device that strips chest fields cannot eat a waiting chest or pay a claimed one twice', async () => {
+  const storage = use(); climbTo(4); E.claimChest(2);
+  let remote = { id: 'abc123', public: false, updated_at: '1', files: { [file]: { content: JSON.stringify(copy()) } } };
+  const api = async (url, { method, body }) => {
+    if (method === 'PATCH') remote = { ...remote, updated_at: remote.updated_at + '1', files: { [file]: JSON.parse(body).files[file] } };
+    return { ok: true, json: async () => JSON.parse(JSON.stringify(remote)) };
+  };
+  const sync = Q.create(E, storage, () => {}, api);
+  assert.ok(await sync.sync({ token, gistId: 'abc123' }));
+  const old = JSON.parse(remote.files[file].content);
+  for (const k of ['pendingChests', 'claimedChests', 'chestPaid']) delete old.hero[k];
+  old.hero.gold += 7; old.hero.u = Date.now() + 5; old.syncMeta.updatedAt = old.hero.u;
+  remote = { ...remote, updated_at: 'old', files: { [file]: { content: JSON.stringify(old) } } };
+  assert.ok(await sync.sync());
+  assert.deepEqual([E.S.hero.claimedChests, E.S.hero.pendingChests], [[2], [3, 4]]);
+  assert.equal(E.S.hero.gold, E.chestGold(2) + 7);
+  assert.equal(E.claimChest(2), null);
+});
+
+test('one shield chest opened twice, as a shield here and as gold there, loses nothing', () => {
+  use(device({ hero: { level: 1, extra: 1, claimedChests: [] } })); climbTo(6);
+  const base = copy();
+  E.claimChest(3); E.claimChest(6);
+  const a = copy();
+  use(device(base)); E.claimChest(6);
+  const b = copy();
+  for (const { hero } of [Q.merge(a, b, base), Q.merge(b, a, base)]) {
+    assert.equal(hero.extra, 2);
+    assert.equal(hero.gold, E.chestGold(3) + E.chestGold(6) + QDATA.CHEST.overflow.extra);
+  }
+});
+
+test('levels assumed claimed by an upgrade never hand out a shield', () => {
+  use(device({ hero: { level: 5, extra: 1, gold: 9 } }));
+  const base = copy(), a = copy(), b = copy();
+  Object.assign(a.hero, { level: 6, extra: 2, u: 20 }); a.hero.claimedChests.push(6);
+  Object.assign(b.hero, { extra: 0, u: 30 });
+  for (const { hero } of [Q.merge(a, b, base), Q.merge(b, a, base)]) assert.ok(hero.extra < 2);
+});
+
+test('a second device upgrading from v1.5 later cannot wipe waiting chests', async () => {
+  let remote;
+  const api = async (url, { method, body }) => {
+    if (method === 'PATCH') remote = { ...remote, updated_at: remote.updated_at + '1', files: { [file]: JSON.parse(body).files[file] } };
+    return { ok: true, json: async () => JSON.parse(JSON.stringify(remote)) };
+  };
+  const strip = state => { for (const k of ['pendingChests', 'claimedChests', 'chestPaid']) delete state.hero[k]; return state; };
+  for (const edit of [true, false]) for (const stripped of [true, false]) {
+    const phone = use(); climbTo(6); E.claimChest(2);
+    remote = { id: 'abc123', public: false, updated_at: '1', files: { [file]: { content: JSON.stringify(copy()) } } };
+    const first = Q.create(E, phone, () => {}, api);
+    assert.ok(await first.sync({ token, gistId: 'abc123' }));
+    const old = strip(JSON.parse(remote.files[file].content));
+
+    // The Mac pulled that save on v1.5, then upgraded.
+    if (stripped) remote = { ...remote, updated_at: 'mac', files: { [file]: { content: JSON.stringify(old) } } };
+    const mac = device(old);
+    mac.setItem(baseline, JSON.stringify({ gistId: 'abc123', state: old }));
+    mac.setItem(credentials, JSON.stringify({ token, gistId: 'abc123', auto: false, lastRemoteUpdated: '0' }));
+    use(mac);
+    if (edit) run();
+    assert.ok(await Q.create(E, mac, () => {}, api).sync());
+
+    use(phone);
+    assert.ok(await Q.create(E, phone, () => {}, api).sync());
+    assert.deepEqual([E.S.hero.claimedChests, E.S.hero.pendingChests], [[2], [3, 4, 5, 6]], `phone, edit ${edit}, stripped ${stripped}`);
+
+    use(mac);
+    assert.ok(await Q.create(E, mac, () => {}, api).sync());
+    assert.deepEqual([E.S.hero.claimedChests, E.S.hero.pendingChests], [[2], [3, 4, 5, 6]], `mac, edit ${edit}, stripped ${stripped}`);
+  }
 });
