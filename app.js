@@ -43,7 +43,7 @@ function fresh(today) {
   return {
     v: VERSION, created: today, lastDay: today, poolsReady: true, weekendPoolsReady: true,
     syncMeta: { deviceId: uid(), updatedAt: 0, tombstones: {}, receipts: {} },
-    hero: { level: 1, xp: 0, loose: 0, hp: 100, gold: 0, streak: 0, best: 0, saves: 0, free: 2, extra: 0, wards: 0, disc: 0, cursed: false, missRun: 0, soul: null, hollow: null, multBreak: '', life: 0 },
+    hero: { level: 1, xp: 0, loose: 0, hp: 100, gold: 0, streak: 0, best: 0, saves: 0, free: 2, extra: 0, wards: 0, disc: 0, cursed: false, missRun: 0, soul: null, hollow: null, multBreak: '', life: 0, pendingChests: [], claimedChests: [], chestPaid: {} },
     cat: { quest: 0, learn: 0, train: 0, bingo: 0, boss: 0, focus: 0, chest: 0 },
     days: {}, queue: [], templates: D.QUESTS.map(q => ({ ...q, days: q.days.slice() })),
     schedule: { phys130b: [2, 4, 5], phys135b: [1, 3, 4, 5], chem: [2, 3, 4], russian: [1, 2, 3, 4],
@@ -79,12 +79,39 @@ const normQuest = q => ({
   id: idOf(q.id), title: str(q.title, 140, 'Quest'), shrink: str(q.shrink, 140), phase: oneOf(q.phase, D.PHASES.map(p => p.id), 'morning'), tier: oneOf(q.tier, ['S', 'M', 'L'], 'M'),
   core: q.core ? idOf(q.core) : '', done: !!q.done, shrunk: !!q.shrunk, deferred: !!q.deferred, overdue: !!q.overdue, roll: num(q.roll, Math.random(), 0, 1), award: normAward(q.award)
 });
+/* Every level from 2 up is either claimed or waiting. Levels reached before chests existed count as claimed. */
+function normalizeChests(H, h, grandfathered) {
+  const levels = v => [...new Set(arr(v).filter(n => Number.isInteger(n) && n > 1 && n <= 999))];
+  const claimed = new Set(levels(h.claimedChests));
+  for (let l = 2; l <= grandfathered; l++) claimed.add(l);
+  const pending = new Set(levels(h.pendingChests).filter(l => !claimed.has(l)));
+  for (let l = 2; l <= H.level; l++) if (!claimed.has(l)) pending.add(l);
+  H.claimedChests = [...claimed].sort((a, b) => a - b);
+  H.pendingChests = [...pending].sort((a, b) => a - b);
+  H.chestPaid = {};
+  for (const l of H.claimedChests) {
+    const paid = int(obj(h.chestPaid)[l], 0);
+    if (paid) H.chestPaid[l] = paid;
+  }
+}
+// Reworded built-in quests replace the v1.5 text only where it was never edited.
+function freshCopy(t) {
+  const old = D.OLD_QUEST_TEXT[t.id], now = old && D.QUESTS.find(q => q.id === t.id);
+  return now ? { ...t, title: t.title === old[0] ? now.title : t.title, shrink: t.shrink === old[1] ? now.shrink : t.shrink } : t;
+}
 function normalize(raw, today) {
   raw = obj(raw);
   const s = fresh(today), h = obj(raw.hero), H = s.hero;
   if (isKey(raw.created)) s.created = raw.created;
   if (isKey(raw.lastDay)) s.lastDay = raw.lastDay;
-  H.level = int(h.level, 1, 1, 999); H.xp = int(h.xp, 0, 0, need(H.level) - 1); H.loose = int(h.loose, 0); H.hp = int(h.hp, 100, 0, 100); H.gold = int(h.gold, 0);
+  H.level = int(h.level, 1, 1, 999);
+  // Saves from before v1.6 used a steeper curve. Carry XP past the new cap into the next level instead of clipping it.
+  const preChest = !Array.isArray(h.claimedChests), reachedLevel = H.level;
+  H.xp = int(h.xp, 0, 0, (preChest ? oldNeed(H.level) : need(H.level)) - 1);
+  while (H.level < 999 && H.xp >= need(H.level)) H.xp -= need(H.level++);
+  H.xp = Math.min(H.xp, need(H.level) - 1);
+  normalizeChests(H, h, preChest ? reachedLevel : 1);
+  H.loose = int(h.loose, 0); H.hp = int(h.hp, 100, 0, 100); H.gold = int(h.gold, 0);
   H.streak = int(h.streak, 0); H.best = Math.max(H.streak, int(h.best, 0)); H.saves = int(h.saves, 0); H.free = int(h.free, 2, 0, 2); H.extra = int(h.extra, 0, 0, 4); H.wards = int(h.wards, 0, 0, 9);
   H.disc = int(h.disc, 0, 0, 2); H.cursed = !!h.cursed; H.missRun = int(h.missRun, 0); H.multBreak = isKey(h.multBreak) ? h.multBreak : ''; H.life = int(h.life, 0);
   H.free = Math.min(H.free, 4 - H.extra);
@@ -95,7 +122,7 @@ function normalize(raw, today) {
   for (const [d, r] of Object.entries(obj(raw.days))) {
     if (!isKey(d) || !r) continue;
     const day = mkDay(d);
-    if (weekendKey(d) && typeof r.weekendRest?.on === 'boolean') day.weekendRest = { on: r.weekendRest.on };
+    if (weekendKey(d) && typeof r.weekendRest?.on === 'boolean') day.weekendRest = { on: r.weekendRest.on, ...(r.weekendRest.checkIn === true && { checkIn: true }) };
     if (weekendKey(d) && r.weekendLoss) {
       const loss = obj(r.weekendLoss);
       day.weekendLoss = { loose: int(loss.loose, 0), xp: int(loss.xp, 0), levels: int(loss.levels, 0, 0, 1) };
@@ -123,7 +150,7 @@ function normalize(raw, today) {
   }
   s.queue = arr(raw.queue, 500).filter(q => q && isKey(q.due)).map(q => ({ ...normQuest(q), due: q.due }));
   if (Array.isArray(raw.templates)) {
-    const templates = arr(raw.templates).filter(Boolean).map(t => ({ id: idOf(t.id), title: str(t.title, 140, 'Quest'), shrink: str(t.shrink, 140), phase: oneOf(t.phase, D.PHASES.map(p => p.id), 'morning'), tier: oneOf(t.tier, ['S', 'M', 'L'], 'M'), pool: !!t.pool, days: arr(t.days, 7).filter(n => Number.isInteger(n) && n >= 0 && n < 7) }));
+    const templates = arr(raw.templates).filter(Boolean).map(freshCopy).map(t => ({ id: idOf(t.id), title: str(t.title, 140, 'Quest'), shrink: str(t.shrink, 140), phase: oneOf(t.phase, D.PHASES.map(p => p.id), 'morning'), tier: oneOf(t.tier, ['S', 'M', 'L'], 'M'), pool: !!t.pool, days: arr(t.days, 7).filter(n => Number.isInteger(n) && n >= 0 && n < 7) }));
     // Replace only the old built-in templates, never today's roll or user repeats.
     if (raw.poolsReady) {
       if (!raw.weekendPoolsReady) {
@@ -156,7 +183,7 @@ function normalize(raw, today) {
   for (const [id, b] of Object.entries(obj(raw.bosses)).slice(-200)) if (b && isKey(b.start) && isKey(b.end)) s.bosses[idOf(id)] = { id: idOf(id), week: int(b.week, 0, 0, 12), start: b.start, end: b.end, sprite: str(b.sprite, 20).replace(/\W/g, '') || 'slime', name: str(b.name, 40), taunt: str(b.taunt, 120), max: int(b.max, 400, 1), hp: int(b.hp, 400), dead: isKey(b.dead) ? b.dead : '', struck: !!b.struck };
   s.trophies = arr(raw.trophies, 300).filter(Boolean).map(t => ({ id: idOf(t.id), name: str(t.name, 40), sprite: str(t.sprite, 20).replace(/\W/g, '') || 'slime', day: isKey(t.day) ? t.day : today }));
   for (const b of Object.values(s.bosses)) {
-    const current = D.ENCOUNTERS[b.week - 1] || (b.week === 0 ? D.TRAINING_BOSS : null);
+    const current = D.ENCOUNTERS[b.week - 1] || (b.week === 0 ? D.TRAINING_BOSS : D.ROAMING.find(r => r.name === b.name));
     if (current) { b.name = current.name; b.sprite = current.sprite; b.taunt = current.taunt; }
     b.bounty = normAward(obj(obj(raw.bosses)[b.id]).bounty);
   }
@@ -269,7 +296,17 @@ function load(date) {
 }
 
 /* ---------- derived values ---------- */
-function need(level) { return 100 + (level - 1) * 35; }
+const oldNeed = level => 100 + (level - 1) * 35;
+function need(level) {
+  const { base, early, earlyLevels, step } = D.XP_CURVE;
+  return base + early * (Math.min(level, earlyLevels) - 1) + step * Math.max(0, level - earlyLevels);
+}
+/* XP banked to arrive at a level: the exact sum of need(1)..need(level - 1). Sync merges rely on this. */
+function totalXpForLevel(level) {
+  let total = 0;
+  for (let l = 1; l < level; l++) total += need(l);
+  return total;
+}
 const rank = l => D.RANKS.find(r => l >= r[0])[1];
 const multFor = streak => D.STREAK_TIERS.find(t => streak >= t[0])[1];
 const inQuarter = d => d >= D.QUARTER.start && d <= D.QUARTER.end;
@@ -314,7 +351,13 @@ function setWeekend(key, { wake, open, close }) {
 function toggleWeekendRest() {
   if (!weekendKey(S.lastDay) || isRest(S.lastDay)) return false;
   const day = today();
-  day.weekendRest = { on: !day.weekendRest?.on };
+  day.weekendRest = { ...day.weekendRest, on: !day.weekendRest?.on };
+  save(); return true;
+}
+function restCheckIn() {
+  const day = today();
+  if (!day.weekendRest?.on || day.weekendRest.checkIn) return false;
+  day.weekendRest = { ...day.weekendRest, checkIn: true };
   save(); return true;
 }
 function spotlight(date, limit) {
@@ -459,12 +502,64 @@ const counts = (day = today()) => ({
   workouts: day.workouts,
   active: day.activities.some(a => a.kind !== 'sport' || a.minutes >= 20 || a.type === 'Core & Stretch' && a.minutes >= 15)
 });
+/* Fuel is always recomputed from the day's records, so two synced devices can never disagree about it. */
+function fuelFor(day = today()) {
+  const F = D.FUEL, cap = (n, each, max) => Math.min(max, n * each);
+  const learned = Object.values(day.learn).filter(l => l.done), acts = day.activities;
+  const isCore = a => a.type === 'Core & Stretch', has = (kind, test = () => true) => acts.some(a => a.kind === kind && test(a));
+  const finished = day.quests.filter(q => q.done);
+  const parts = {
+    quests: finished.reduce((n, q) => n + (q.shrunk ? F.shrunk : F.quest[q.tier]), 0),
+    learn: learned.length * F.learn,
+    living: cap(learned.filter(l => l.living).length, F.living, F.livingCap),
+    workout: day.workouts ? F.workout : 0,
+    run: has('run', a => activityGroup(a) !== 'warmup') ? F.run : 0,
+    climb: has('climb') ? F.climb : 0,
+    sport: has('sport', a => !isCore(a) && a.minutes >= F.sportMinutes) ? F.sport : 0,
+    mobility: cap((day.stretchBonus ? 1 : 0) + acts.filter(a => isCore(a) && a.minutes >= F.coreMinutes).length, F.mobility, F.mobilityCap),
+    sprint: cap(day.sprints, F.sprint, F.sprintCap),
+    warmup: cap(acts.filter(a => activityGroup(a) === 'warmup').length, F.warmup, F.warmupCap)
+  };
+  return { parts, total: Object.values(parts).reduce((a, b) => a + b, 0), learn: learned.length > 0,
+    move: !!(parts.workout || parts.run || parts.climb || parts.sport),
+    weekendMove: !!(parts.workout || parts.run || parts.climb || D.FUEL.weekend.sportCounts && parts.sport),
+    recovery: !!(day.weekendRest?.checkIn || acts.length || day.workouts || Object.values(day.stretches).some(x => x.done)) };
+}
 function gate(day = today()) {
-  const c = counts(day);
-  const work = c.learn || c.workouts || c.active;
-  if (S.hero.cursed && !day.saved) return { ok: !!work && c.quests + c.shrunk >= 2, msg: 'Escape: learn or move, plus 2 quests (shrunk counts).' };
-  if (work || c.shrunk || c.quests >= 2) return { ok: true, msg: '' };
-  return { ok: false, msg: c.quests === 1 ? '1 more quest lights the fire' : 'Do 2 quests, learn or log movement first' };
+  const c = counts(day), fuel = fuelFor(day), F = D.FUEL, quests = c.quests + c.shrunk, anchor = fuel.learn || fuel.move;
+  const cursed = S.hero.cursed && !day.saved;
+  const out = { ok: false, msg: '', mode: 'weekday', cursed, quests, needQuests: 0, anchor, fuel, target: F.target };
+  if (isRest(day.d)) {
+    const work = c.learn || c.workouts || c.active;
+    out.mode = 'holiday';
+    out.ok = cursed ? !!work && quests >= 2 : !!(work || c.shrunk || c.quests >= 2);
+    if (!out.ok) out.msg = cursed ? 'Learn or move, plus 2 quests. Small versions count.' : 'Optional today. 2 quests, a class or any movement lights it.';
+    return out;
+  }
+  const weekend = weekendKey(day.d), resting = weekend && day.weekendRest?.on;
+  if (weekend && (resting || !cursed)) {
+    const total = day.quests.filter(q => q.core).length + day.cut;
+    out.mode = resting ? 'rest' : 'weekend';
+    out.needQuests = Math.min(F.weekend.quests, Math.ceil(total * F.weekend.share));
+    out.moved = resting ? fuel.recovery : fuel.weekendMove;
+    const left = Math.max(0, out.needQuests - quests), q = `${left} more quest${left === 1 ? '' : 's'}`;
+    out.ok = !left && out.moved;
+    const what = resting ? 'a stretch or a rest check-in' : 'a run, climb or workout';
+    if (!out.ok) out.msg = !left ? `Just ${what} left.` : out.moved ? `${q} and it lights.` : `${q}, plus ${what}.`;
+  } else {
+    if (cursed) { out.mode = 'cursed'; out.needQuests = F.cursedQuests; }
+    const left = F.target - fuel.total, short = Math.max(0, out.needQuests - quests);
+    out.ok = left <= 0 && anchor && !short;
+    if (!out.ok) {
+      const need = [];
+      if (!anchor) need.push('one class or real movement');
+      if (left > 0) need.push(`${left} more fuel`);
+      if (short) need.push(`${short} more quest${short === 1 ? '' : 's'}`);
+      out.msg = `Needs ${need.join(' + ')}.`;
+    }
+  }
+  if (day.saved) { out.ok = true; out.msg = ''; }
+  return out;
 }
 function fullClear(day = today()) {
   const core = day.quests.filter(q => q.core);
@@ -485,10 +580,30 @@ function heal(n) {
 function bank(x) {
   const h = S.hero, ups = [];
   h.xp += x;
-  while (h.xp >= need(h.level)) { h.xp -= need(h.level); h.level++; ups.push(h.level); }
+  while (h.xp >= need(h.level)) { h.xp -= need(h.level); h.level++; ups.push(h.level);
+    // A level won back after going Hollow already had its chest.
+    if (!h.claimedChests.includes(h.level) && !h.pendingChests.includes(h.level)) h.pendingChests.push(h.level);
+  }
   const floor = D.floorAt(h.level);
   if (floor > S.tower.unlocked) S.tower.floor = S.tower.unlocked = floor;
   return ups;
+}
+const chestGold = level => D.CHEST.gold + D.CHEST.perLevel * level;
+const chestBonus = level => ({ extra: level % D.CHEST.shieldEvery === 0, wards: level % D.CHEST.wardEvery === 0 });
+function claimChest(level = Math.min(...S.hero.pendingChests)) {
+  const h = S.hero, C = D.CHEST;
+  if (!h.pendingChests.includes(level) || h.claimedChests.includes(level)) return null;
+  const bonus = chestBonus(level), out = { level, base: chestGold(level), gold: chestGold(level), hp: heal(C.hp), extra: 0, wards: 0, overflow: [] };
+  for (const [key, max] of [['extra', C.maxExtra], ['wards', C.maxWards]]) {
+    if (!bonus[key]) continue;
+    if (h[key] < max) { h[key]++; out[key] = 1; }
+    else { out.gold += C.overflow[key]; out.overflow.push(key); }
+  }
+  h.gold += out.gold;
+  h.pendingChests = h.pendingChests.filter(l => l !== level);
+  h.claimedChests = [...h.claimedChests, level].sort((a, b) => a - b);
+  h.chestPaid = { ...h.chestPaid, [level]: out.gold };
+  save(); return out;
 }
 /* Loose XP is taken first, then progress inside the current level. Never costs a level. */
 function drainXP(n) {
@@ -1075,10 +1190,10 @@ function reset() { previousSave = null; S = fresh(gameDay()); save(); }
 
 window.QuestEngine = {
   KEY, get S() { return S; }, get memoryOnly() { return memoryOnly; }, onEmit(f) { emit = f; },
-  load, save, reset, exportJSON, importJSON, normalize, applySync, compass, setSchedule, setWeekend, toggleWeekendRest, clockLabel,
+  load, save, reset, exportJSON, importJSON, normalize, applySync, compass, setSchedule, setWeekend, toggleWeekendRest, restCheckIn, clockLabel,
   finishIntro() { S.flags.intro = true; persist(); },
-  gameDay, addDays, diffDays, dow, mondayOf, need, rank, multFor, multToday, hardcore, isRest, inQuarter, shields, weekOf, bossAt, scheduled,
-  today, counts, gate, fullClear, previewSave, tomorrowFirst, lightCampfire, settle, checkArmed, quarterStats, claimQuarter,
+  gameDay, addDays, diffDays, dow, mondayOf, need, totalXpForLevel, bank, chestGold, chestBonus, claimChest, rank, multFor, multToday, hardcore, isRest, inQuarter, shields, weekOf, bossAt, scheduled,
+  today, counts, fuelFor, gate, fullClear, previewSave, tomorrowFirst, lightCampfire, settle, checkArmed, quarterStats, claimQuarter,
   completeQuest, undoQuest, shrinkQuest, deferQuest, deleteQuest, addQuest, setLearnText, toggleLiving, completeLearn, undoLearn,
   session, targets, exerciseOrder, swap, setActual, liftHistory, bestSet, epley, strengthSeries, logMachine, toggleSet, toggleExercise, sessionReady, finishSession, repeatSession, bestPR, logPR, undoPR,
   logActivity, undoActivity, bingoLabel, editPool, reroll, stretchState, toggleStretch,
@@ -1139,25 +1254,41 @@ const shake = () => { if (!still()) flashClass('shake', 340); };
 const flash = c => { if (still()) return; document.documentElement.style.setProperty('--flash', c); flashClass('redflash', 420); };
 function win(sec = 1.4) { UI.winUntil = performance.now() / 1000 + sec; X.Diorama.cheer(sec); }
 
+/* ---------- praise ---------- */
+const PRAISE_KEY = 'quest2027_praise';
+let recentPraise = {};
+try { recentPraise = JSON.parse(sessionStorage.getItem(PRAISE_KEY)) || {}; } catch (e) { /* memory only */ }
+function say(bucket) {
+  const line = D.pickPraise(bucket, recentPraise);
+  try { sessionStorage.setItem(PRAISE_KEY, JSON.stringify(recentPraise)); } catch (e) { /* memory only */ }
+  return line;
+}
+/* Small wins get a quiet toast, core effort a normal one. Big moments pass { praise } to banner() instead. */
+function praise(bucket, { note = '', ms } = {}) {
+  const quiet = D.PRAISE_TIERS[1].includes(bucket), line = say(bucket);
+  toast(`<span>${esc(line)}${note ? `<br><span class="small muted">${note}</span>` : ''}</span>`, { cls: quiet ? 'quiet' : 'praise', ms: ms || (quiet ? 2800 : 4200) });
+}
+
 const banners = []; let bannerBusy = false;
-function banner(title, sub, { color = '#ffd24c', icon = 'star', sound, buzz: bz } = {}) {
-  return new Promise(res => { banners.push({ title, sub, color, icon, sound, bz, res }); if (!bannerBusy) nextBanner(); });
+function banner(title, sub, { color = '#ffd24c', icon = 'star', sound, buzz: bz, praise: bucket } = {}) {
+  return new Promise(res => { banners.push({ title, sub, color, icon, sound, bz, line: bucket ? say(bucket) : '', res }); if (!bannerBusy) nextBanner(); });
 }
 function nextBanner() {
   const b = banners.shift(), el = $('#banner');
   if (!b) { bannerBusy = false; el.className = ''; el.innerHTML = ''; return; }
   bannerBusy = true;
-  el.style.setProperty('--c', b.color);
-  el.innerHTML = `<div><div class="line"></div>${img(b.icon, 64)}<h2>${esc(b.title)}</h2><p>${esc(b.sub || '')}</p><div class="line" style="margin-top:12px"></div></div>`;
+  const ms = b.line ? Math.min(banners.length ? 2900 : 3900, 1800 + 26 * b.line.length) : 1900;
+  el.style.setProperty('--c', b.color); el.style.setProperty('--slab', ms + 'ms');
+  el.innerHTML = `<div><div class="line"></div>${img(b.icon, 64)}<h2>${esc(b.title)}</h2>${b.line ? `<p class="praise">${esc(b.line)}</p>` : ''}<p>${esc(b.sub || '')}</p><div class="line" style="margin-top:12px"></div></div>`;
   el.className = 'show' + (['curse', 'damage', 'shield'].includes(b.sound) || /HOLLOWED|SHIELD BROKEN/.test(b.title) ? ' alarm' : '');
   if (b.sound) sfx(b.sound);
   buzz(b.bz || 40);
   let over = false;
   const end = () => { if (over) return; over = true; clearTimeout(tm); el.onclick = null; b.res(); nextBanner(); };
-  const tm = setTimeout(end, 1900); el.onclick = end;
+  const tm = setTimeout(end, ms); el.onclick = end;
 }
-function toast(html, { bad = false, ms = 3200, keep = false } = {}) {
-  const t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : ''); t.innerHTML = html;
+function toast(html, { bad = false, ms = 3200, keep = false, cls = '' } = {}) {
+  const t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : '') + (cls ? ' ' + cls : ''); t.innerHTML = html;
   const box = $('#toasts'); [...box.children].filter(x => x.innerHTML === t.innerHTML).forEach(x => x.remove()); while (box.children.length > 2) box.firstChild.remove();
   box.append(t); if (!keep) setTimeout(() => t.remove(), ms); return t;
 }
@@ -1172,8 +1303,8 @@ function attackBanner(b, dmg) {
   clearTimeout(hitTimer);
   hitTimer = setTimeout(() => { el.hidden = true; }, 3500);
 }
-/* One feedback path for every kind of finished work */
-function reward(r, at, sound = 'chime') {
+/* One feedback path for every kind of finished work. voice is the praise bucket, skipped when a banner speaks instead. */
+function reward(r, at, sound = 'chime', voice = '', note = '') {
   if (!r || !r.a) return;
   const a = r.a;
   float(at, a.crit ? `CRIT! +${a.xp}` : `+${a.xp} XP`, a.crit ? 'crit' : 'cyan');
@@ -1191,21 +1322,25 @@ function reward(r, at, sound = 'chime') {
   }
   if (r.combo) {
     burst(centre(), [...SOUL, ...SPARK], 46, 180);
-    banner('HYBRID COMBO!', `+${r.combo.a.xp} XP, +20 DMG, +5 G`, { icon: 'flame', sound: 'crit' });
+    banner('HYBRID COMBO', `+${r.combo.a.xp} XP, +20 DMG, +5 G`, { icon: 'flame', sound: 'crit', praise: 'combo' });
   }
-  if (r.stretch) banner('MOBILITY BONUS!', `+${r.stretch.a.xp} XP / ${r.stretch.a.dmg} DMG / +${r.stretch.a.gold} G`, { icon: 'star', sound: 'chime' });
+  if (r.stretch) stretchBanner(r.stretch);
   const k = r.killed || r.combo?.killed || r.stretch?.killed;
   if (k) {
     actor.shatter(); shake();
     setTimeout(() => { burst(centre($('#boss-slot canvas')), SPARK, 40, 170); win(3); }, 300);
-    banner('BOSS SLAIN!', `${k.name}: +${k.xp} XP, +${k.gold} gold${k.hp ? `, +${k.hp} HP` : ''}`, { icon: 'boss_' + k.sprite, sound: 'bossDown', buzz: [60, 50, 120] });
+    banner('BOSS SLAIN!', `${k.name}: +${k.xp} XP, +${k.gold} gold${k.hp ? `, +${k.hp} HP` : ''}`, { icon: 'boss_' + k.sprite, sound: 'bossDown', buzz: [60, 50, 120], praise: 'boss' });
   }
+  if (!voice) return;
+  if (!D.PRAISE_TIERS[3].includes(voice)) { if (!k && !r.combo || note) praise(voice, { note }); return; }
+  banner(voice === 'hardclimb' ? 'HARD CLIMB' : 'HARD RUN', `+${a.xp} XP`, { icon: voice === 'hardclimb' ? 'chalk' : 'shoe', color: '#4ce062', praise: voice });
 }
+const stretchBanner = r => banner('MOBILITY BONUS', `+${r.a.xp} XP / ${r.a.dmg} DMG / +${r.a.gold} G`, { icon: 'star', sound: 'chime', color: '#93ebac', praise: 'stretched' });
 function bingoReward(g, at) {
   if (!g || !g.tiles.length && !g.lines.length) return;
   burst(at || centre(), SPARK, 34, 150); win(2);
-  if (g.lines.length) return banner(g.lines.length > 1 ? 'DOUBLE LINE!' : 'BINGO LINE!', `+${g.xp} XP, +${g.gold} gold`, { icon: 'trophy', sound: 'bingo', buzz: [40, 40, 90] });
-  return banner('TILE CLEARED!', `+${g.xp} XP, +${g.gold} gold`, { icon: 'star', sound: 'bingo' });
+  if (g.lines.length) return banner(g.lines.length > 1 ? 'DOUBLE LINE' : 'BINGO LINE', `+${g.xp} XP, +${g.gold} gold`, { icon: 'trophy', sound: 'bingo', buzz: [40, 40, 90], praise: 'bingoLine' });
+  return banner('TILE CLEARED', `+${g.xp} XP, +${g.gold} gold`, { icon: 'star', sound: 'bingo', praise: 'bingo' });
 }
 function pain(at, hp, xp, sound = 'damage') {
   if (hp) float(at, `-${hp} HP`, 'red'); if (xp) float({ x: at.x, y: at.y + 24 }, `-${xp} XP`, 'amber', 180);
@@ -1214,7 +1349,7 @@ function pain(at, hp, xp, sound = 'damage') {
 
 /* ---------- modals ---------- */
 const stack = [];
-function openModal({ title, icon, color, render, onClose, closable = true }) {
+function openModal({ title, icon, color, render, onClose, closable = true, backdrop = false }) {
   const el = document.createElement('div'), prev = document.activeElement, prevId = prev && prev.id;
   el.className = 'modal';
   const id = 'm' + Date.now().toString(36) + stack.length;
@@ -1227,6 +1362,7 @@ function openModal({ title, icon, color, render, onClose, closable = true }) {
     const back = prev && prev.isConnected ? prev : prevId && document.getElementById(prevId);
     if (back && back !== document.body) back.focus({ preventScroll: true });
   };
+  if (backdrop) el.addEventListener('click', e => { if (e.target === el) m.close(); });
   stack.push(m); $('#modals').append(el); m.refresh(); $('.sheet', el).focus({ preventScroll: true });
   return m;
 }
@@ -1271,7 +1407,7 @@ function renderHud() {
       <button class="icon-btn" id="btn-gear" data-act="settings" aria-label="Settings">${img('gear', 22)}</button></div>
     <div class="xpbar" role="img" aria-label="XP ${h.xp} of ${need}, ${h.loose} loose and not yet banked"><i style="width:calc((100% - 6px)*${a.toFixed(3)})"></i>${h.loose ? `<i class="loose" style="left:calc(3px + (100% - 6px)*${a.toFixed(3)});width:calc((100% - 6px)*${b.toFixed(3)})"></i>` : ''}<span>XP ${h.xp}/${need}${h.loose ? `<em>+${h.loose} LOOSE</em>` : ''}</span></div>
     <div class="hud-3"><span class="hearts" role="img" aria-label="${h.hp} of 100 HP">${hearts(h)}<b>${h.hp}/100</b></span><span class="shields" role="img" aria-label="${plural(sh, 'defer shield')}">${shields}</span><span class="stat ${h.streak > 2 ? 'amber' : ''}" aria-label="${h.streak} day streak">${img(h.cursed ? 'flame_cursed' : S().shop.tint === 'amber' ? 'flame' : 'flame_' + S().shop.tint, 16)}${h.streak}</span></div>
-  </div></div><div class="strip">${mode}<button class="sync-pill" id="sync-pill" data-act="sync-now" aria-label="Sync now" hidden></button><span>${h.wards ? `<span class="gold">WARD x${h.wards}</span> ` : ''}${H().multBreak === S().lastDay ? '<span class="red">BROKEN 1.0x</span>' : `${fmtX(p.mult)} FLAME`}</span></div>`;
+  </div></div><div class="strip">${mode}<button class="sync-pill" id="sync-pill" data-act="sync-now" aria-label="Sync now" hidden></button>${H().pendingChests.length && !UI.fake ? `<button class="chest-pill" data-act="chest" aria-label="${plural(H().pendingChests.length, 'level-up chest')} waiting. Open">${img('chest', 16)}x${H().pendingChests.length}</button>` : ''}<span>${h.wards ? `<span class="gold">WARD x${h.wards}</span> ` : ''}${H().multBreak === S().lastDay ? '<span class="red">BROKEN 1.0x</span>' : `${fmtX(p.mult)} FLAME`}</span></div>`;
   $('#avatar-slot').append(avatar);
   syncStatus();
   updateDusk();
@@ -1297,7 +1433,7 @@ function updateDusk() {
   $('#dusk').hidden = E.today().saved || minutes(now.getHours(), now.getMinutes()) < minutes(hh, mm) - 45;
 }
 function renderNav() {
-  const dot = { camp: !E.today().saved && E.gate().ok };
+  const dot = { camp: !E.today().saved && E.gate().ok || H().pendingChests.length > 0 };
   $('#nav').innerHTML = TABS.map(([id, n, ic]) => `<button id="nav-${id}" data-act="tab" data-v="${id}"${UI.tab === id ? ' aria-current="page"' : ''}>${img(ic, 24)}${n}${dot[id] && UI.tab !== id ? '<i class="dot"></i>' : ''}</button>`).join('');
 }
 const RENDER = {};
@@ -1339,9 +1475,9 @@ function bossHtml() {
   const b = UI.fakeBoss || E.bossAt(), left = E.diffDays(S().lastDay, b.end), hard = E.hardcore() && !day.weekendRest?.on;
   const when = b.dead ? 'Slain. Trophy on the Stats shelf.' : day.weekendRest?.on ? 'Rest Mode · No strike tonight.' : !hard ? b.taunt : left <= 0 ? 'Strikes tonight: -15 HP, -50 XP' : `Strikes ${nice(b.end)} night`;
   return `<div class="boss"><span id="boss-slot"></span><div class="grow"><div class="nm">${esc(b.name)}</div><div class="hpbar" role="img" aria-label="Boss HP ${b.hp} of ${b.max}"><i style="width:calc((100% - 6px)*${(b.hp / b.max).toFixed(3)})"></i><span>${b.dead ? 'DEFEATED' : `${b.hp} / ${b.max}`}</span></div><div class="small ${hard && !b.dead && left <= 1 ? 'red' : 'muted'}">${esc(when)}</div></div>
-    <div class="boss-log small"><p>Every quest, class, workout &amp; activity strikes the boss.</p>
+    <div class="boss-log small"><p>Everything you finish hits the boss.</p>
     <button class="text-btn cyan" data-act="hits" aria-expanded="${!!UI.hits}">TODAY / ${day.dmg} DMG ${UI.hits ? '-' : '+'}</button>
-    ${UI.hits ? `<ul class="rows">${day.hits.map(x => `<li><span>${esc(x.label)}</span><b class="red">-${x.dmg}</b></li>`).join('') || '<li>No recent hits.</li>'}</ul>` : ''}</div></div>`;
+    ${UI.hits ? `<ul class="rows">${day.hits.map(x => `<li><span>${esc(x.label)}</span><b class="red">-${x.dmg}</b></li>`).join('') || '<li>Nothing yet. It is just standing there.</li>'}</ul>` : ''}</div></div>`;
 }
 function pillsHtml() {
   const q = D.QUARTER, items = [[q.start, 'START'], [q.finalsStart, 'FINALS'], [q.end, 'END']], next = items.findIndex(([d]) => d >= S().lastDay);
@@ -1349,11 +1485,16 @@ function pillsHtml() {
 }
 function alertsHtml() {
   const h = H(), day = E.today(), out = [], box = (cls, ic, t, p, extra = '') => out.push(`<div class="panel alert ${cls}">${img(ic, 40)}<div class="grow"><h3>${t}</h3><p>${p}</p>${extra}</div></div>`);
+  if (h.pendingChests.length) {
+    const n = h.pendingChests.length;
+    box('chest loot', 'chest', n > 1 ? `${n} LEVEL-UP CHESTS` : `LEVEL ${h.pendingChests[0]} CHEST`, 'Yours for levelling up. There is always something inside.', `<button class="btn primary block" style="margin-top:10px" id="open-chest" data-act="chest">OPEN ${n > 1 ? 'THE FIRST' : 'IT'}</button>`);
+  }
   if (h.hollow) box('hollow', 'skull', 'REDEMPTION TRIAL', `Save ${2 - h.hollow.trial} more ${h.hollow.trial ? 'day' : 'days in a row'} to relight the fire and return to 60 HP.`);
   if (h.cursed && !day.saved) {
-    const c = E.counts(), n = Math.min(2, c.quests + c.shrunk);
+    const g = E.gate(), rest = ['rest', 'holiday'].includes(g.mode), need = g.needQuests || 2;
     box('curse alarm', 'boss_centipede', 'ESCAPE CHECKLIST', `0.75x XP until you escape.${h.soul ? ` Dropped Soul: ${h.soul.xp} XP. Reclaim ${Math.round(h.soul.xp * D.PENALTY.soulReclaim)} today or lose it on a miss.` : ''}`,
-      `<ol><li>${c.learn || c.workouts || c.active ? 'Done' : 'Open'} / Learn or train (sport: 20+ min, Core & Stretch: 15)</li><li>${n}/2 quests, even shrunk</li><li>Light the campfire today</li></ol>`);
+      rest ? `<ol><li>${g.ok ? 'Done. The fire is ready.' : esc(g.msg)}</li><li>Light the campfire today</li></ol>` :
+        `<ol><li>${g.anchor ? 'Done' : 'Open'} / One class or real movement</li><li>${Math.min(g.target, g.fuel.total)}/${g.target} fuel</li><li>${Math.min(need, g.quests)}/${need} quests, shrunk is fine</li><li>Light the campfire today</li></ol>`);
   }
   if (E.isRest(S().lastDay)) box('rest', 'tent', `${D.QUARTER.restDays[S().lastDay]}: REST SHRINE`, 'No penalty if you skip today. Saving still counts.');
   if (S().lastDay >= D.QUARTER.end && !S().flags.quarter) box('chest', 'chest', 'QUARTER CLEAR', 'Your Grand Chest is ready.', '<button class="btn primary block" style="margin-top:10px" data-act="quarter">OPEN IT</button>');
@@ -1403,13 +1544,61 @@ function timerHtml() {
     <div class="btns"><button class="btn" data-act="t-pause">${t.running ? 'PAUSE' : 'RESUME'}</button><button class="btn danger" data-act="t-drop">ABANDON</button></div>`; }
   return `<div class="section" id="focus-sprint" tabindex="-1"><h2>${img('hourglass', 24)}FOCUS SPRINT<span class="end">${E.today().sprints ? `${E.today().sprints} TODAY` : '+20 XP'}</span></h2><div class="panel form">${b}</div></div>`;
 }
+/* ---------- campfire fuel ---------- */
+function gateTags(g) {
+  const tag = (on, text) => `<span class="gate-tag ${on ? 'on' : ''}">${text}</span>`;
+  if (g.mode === 'holiday') return tag(true, 'OPTIONAL');
+  if (g.mode === 'weekend') return tag(g.moved, 'MOVE');
+  if (g.mode === 'rest') return tag(g.moved, 'RECOVER');
+  return tag(g.anchor, 'LEARN / MOVE') + (g.cursed ? tag(g.quests >= g.needQuests, `${Math.min(g.quests, g.needQuests)}/${g.needQuests} QUESTS`) : '');
+}
+const byQuests = g => ['weekend', 'rest'].includes(g.mode);
+function fuelBar(g) {
+  const have = byQuests(g) ? g.quests : g.fuel.total, want = byQuests(g) ? g.needQuests : g.target;
+  const label = g.mode === 'holiday' ? 'REST SHRINE' : `<b>${have}</b> / ${want} ${byQuests(g) ? 'QUESTS' : 'FUEL'}`;
+  const part = g.mode === 'holiday' ? +g.ok : want ? Math.min(1, have / want) : 1;
+  return `<button class="fuel ${g.ok ? 'full' : ''}" id="btn-fuel" data-act="fuel" aria-haspopup="dialog"><span class="fuel-n">${label}</span>${gateTags(g)}<span class="fuel-q" aria-hidden="true">HOW?</span><span class="vh">Show what earns fuel</span>
+    <i class="meter"><i style="width:calc((100% - 6px)*${part.toFixed(3)})"></i></i></button>`;
+}
+/* next is what one more of it adds right now. anchor and quest say which extra rule it also satisfies. */
+function fuelRows(g) {
+  const F = D.FUEL, p = g.fuel.parts, day = E.today(), T = D.TIERS;
+  const open = day.quests.filter(q => !q.done && !q.deferred).map(q => q.shrunk ? F.shrunk : F.quest[q.tier]);
+  const once = key => p[key] ? 0 : F[key], capped = key => p[key] < F[key + 'Cap'] ? F[key] : 0;
+  return [
+    { name: 'Class learned', pays: `+${F.learn} each`, have: p.learn, next: D.CLASSES.some(c => !day.learn[c.id].done) ? F.learn : 0, anchor: true },
+    { name: 'Living Room Mode', pays: `+${F.living} on top of a class, ${F.livingCap} max a day`, have: p.living, next: 0 },
+    { name: 'Finished workout', pays: `+${F.workout}`, have: p.workout, next: once('workout'), anchor: true },
+    { name: 'Run', pays: `+${F.run}`, have: p.run, next: once('run'), anchor: true },
+    { name: 'Climb', pays: `+${F.climb}`, have: p.climb, next: once('climb'), anchor: true },
+    { name: `Sport, ${F.sportMinutes}+ min`, pays: `+${F.sport}`, have: p.sport, next: once('sport'), anchor: true },
+    { name: 'Quests', pays: `${['S', 'M', 'L'].map(t => `${T[t].xp} XP = ${F.quest[t]}`).join(', ')}. Shrunk = ${F.shrunk}`, have: p.quests, next: Math.max(0, ...open), quest: true },
+    { name: `Stretch bonus or ${F.coreMinutes} min Core`, pays: `+${F.mobility}, ${F.mobilityCap} max a day`, have: p.mobility, next: capped('mobility') },
+    { name: 'Focus sprint', pays: `+${F.sprint}, ${F.sprintCap} max a day`, have: p.sprint, next: capped('sprint') },
+    { name: 'Warmup run', pays: `+${F.warmup}, ${F.warmupCap} max a day`, have: p.warmup, next: capped('warmup') }
+  ].map(r => ({ ...r, lights: !g.ok && r.next > 0 && g.fuel.total + r.next >= g.target && (g.anchor || !!r.anchor) && g.quests + (r.quest ? 1 : 0) >= g.needQuests }));
+}
+function fuelModal() {
+  const li = (name, sub, value, cls = '') => `<li class="${cls}"><span>${name}<br><span class="small muted">${sub}</span></span><b class="${value ? 'gold' : 'muted'}">${value}</b></li>`;
+  openModal({ title: 'CAMPFIRE FUEL', icon: 'camp', color: '#b05a1a', backdrop: true, render: () => {
+    const g = E.gate(), state = `<p class="${g.ok ? 'green' : 'amber'}">${g.ok ? E.today().saved ? 'The fire is already lit.' : 'Enough. You can light it now.' : esc(g.msg)}</p>`;
+    if (g.mode === 'holiday') return `${state}<p>It is a holiday. Nothing is lost if you skip it. ${g.cursed ? 'To break the curse today, do one class or any movement, plus 2 quests. Shrunk counts.' : 'If you want the save anyway, 2 quests, one shrunk quest, a class or any movement will do.'}</p>`;
+    if (byQuests(g)) return `${state}<ul class="rows">${li('Daily quests', `Any ${g.needQuests} today. Shrunk counts.`, `${g.quests}/${g.needQuests}`)}${g.mode === 'rest' ?
+      li('Something gentle', 'One stretch, 15 min of Core & Stretch, any light activity, or the rest check-in in Next Up.', g.moved ? 'DONE' : 'OPEN') :
+      li('Movement', `A run, a climb or a finished workout.${D.FUEL.weekend.sportCounts ? ` Sport counts from ${D.FUEL.sportMinutes} min.` : ' Warmups and other sports pay XP but do not count here.'}`, g.moved ? 'DONE' : 'OPEN')}</ul>
+      ${g.mode === 'weekend' ? '<p class="small muted">Worn out? Turn on Weekend Rest Mode in Next Up. Movement swaps for something gentle.</p>' : ''}`;
+    const rows = fuelRows(g);
+    return `${state}<p class="small muted">Small quests alone never light it. Each kind of movement pays once a day.${g.cursed ? ` Cursed days also need ${g.needQuests} quests.` : ''}</p>
+      <ul class="rows fuel-rows">${rows.map(r => `<li class="${r.have ? 'has' : ''}"><span>${r.name}${r.lights ? ' <span class="lights">LIGHTS IT</span>' : ''} <span class="small muted">${r.pays}</span></span><b class="${r.have ? 'gold' : 'muted'}">${r.have || '-'}</b></li>`).join('')}</ul>`;
+  } });
+}
 function saveHtml() {
   const day = E.today(), h = H(), g = E.gate(), p = E.previewSave();
   let label, sub, cls = '';
-  if (!day.saved) { label = 'LIGHT CAMPFIRE<small>'; sub = g.ok ? `SAVE DAY: ${h.loose} XP x ${fmtX(p.mult)}` : h.cursed ? 'FINISH ESCAPE CHECKLIST' : E.counts().quests ? 'ONE MORE QUEST' : '2 QUESTS, LEARN OR MOVE'; cls = g.ok ? 'ready' : ''; }
+  if (!day.saved) { label = 'LIGHT CAMPFIRE<small>'; sub = g.ok ? `SAVE DAY: ${h.loose} XP x ${fmtX(p.mult)}` : esc(g.msg); cls = g.ok ? 'ready' : ''; }
   else if (h.loose) { label = 'STOKE THE FIRE<small>'; sub = `BANK ${h.loose} MORE XP`; cls = 'ready'; }
   else { label = 'DAY SAVED<small>'; sub = 'You can stop here. See the recap.'; }
-  return `<div class="savebar"><button class="btn block fire ${day.saved && !h.loose ? 'good' : 'primary'} ${cls}" id="btn-save" data-act="save"${!day.saved && !g.ok ? ' aria-disabled="true"' : ''}>${img('camp', 32)}<span>${label}${sub}</small></span></button></div>`;
+  return `<div class="savebar">${day.saved ? '' : fuelBar(g)}<button class="btn block fire ${day.saved && !h.loose ? 'good' : 'primary'} ${cls}" id="btn-save" data-act="save"${!day.saved && !g.ok ? ' aria-disabled="true"' : ''}>${img('camp', 32)}<span>${label}${sub}</small></span></button></div>`;
 }
 const clockLabel = E.clockLabel;
 function rhythmLinks(action) {
@@ -1422,12 +1611,13 @@ function weekendHtml({ time, targets, resting, anchor, current }, expanded) {
   const morning = time < 780;
   const target = (expanded || morning) && targets.length ? `<button class="rhythm-target" data-act="tab" data-v="bingo">
     <span class="head">WEEKEND BINGO TARGET</span>${targets.map(i => esc(S().bingo.tiles[i].short)).join(' · ')} →</button>` : '';
-  const nudge = anchor ? 'ANCHOR HIT · Free time unlocked.' : morning && !resting ? 'Morning anchor first — earn the PC later.' : '';
+  const nudge = anchor ? 'ANCHOR HIT · Free time unlocked.' : morning && !resting ? 'Move first, PC after. It feels better in that order.' : '';
   return `<div class="rhythm">
     ${nudge ? `<span class="${anchor ? 'cyan' : 'amber'}">${nudge}</span>` : ''}${target}
     ${expanded ? '' : rhythmLinks(current?.action)}
     <button class="switch" data-act="weekend-rest" role="switch" aria-checked="${resting}"><span class="tog"></span>Weekend Rest Mode</button>
-    ${resting ? '<span class="cyan">Today only · No HP or streak loss if you skip. No automatic save.</span>' : ''}</div>`;
+    ${resting ? `<span class="cyan">Today only. Skipping costs nothing. To save anyway: your quests plus one gentle thing.</span>
+      ${E.today().saved || E.today().weekendRest.checkIn ? '' : '<button class="btn rhythm-link" data-act="rest-checkin">REST CHECK-IN</button>'}` : ''}</div>`;
 }
 function compassHtml() {
   const compass = E.compass(), { route, current, next, time, nudge, weekend } = compass, focus = current || next;
@@ -1447,8 +1637,8 @@ function compassHtml() {
   return `<button class="compass-head" data-act="compass" aria-expanded="${expanded}">
     <span class="row"><span class="head cyan">NEXT UP</span><span class="grow small">${esc(countdown)}</span>${expanded ? '−' : '+'}</span>
     <span>${esc(focus.title)} · ${esc(focus.note)}</span>
-    ${nudge ? '<span class="escape-room">ZOOM ESCAPE · Pack your bag and leave the bedroom before launching Steam.</span>' : ''}
-    </button>${weekend ? weekendHtml(compass, expanded) : ''}${expanded ? `<ol class="route">${timeline.join('')}</ol><p class="muted small">Suggestions only. Swap plans freely.</p>` : ''}`;
+    ${nudge ? '<span class="escape-room">ZOOM OVER. Pack the bag and get out of the bedroom before Steam gets ideas.</span>' : ''}
+    </button>${weekend ? weekendHtml(compass, expanded) : ''}${expanded ? `<ol class="route">${timeline.join('')}</ol><p class="muted small">Just suggestions. Ignore me whenever.</p>` : ''}`;
 }
 RENDER.camp = () => {
   const day = E.today(), now = phaseNow(), w = E.weekOf();
@@ -1460,7 +1650,7 @@ RENDER.camp = () => {
     <div class="section"><h2>${img('star', 24)}DAILY QUESTS<span class="end">${day.quests.filter(q => q.done).length}/${day.quests.length}</span></h2>
     ${D.PHASES.map(p => {
       const qs = day.quests.filter(q => q.phase === p.id), shut = UI.shut[p.id];
-      return `<div class="phase"><button class="phase-h ${p.id === now ? 'now' : ''}" id="ph-${p.id}" data-act="phase" data-v="${p.id}" aria-expanded="${!shut}">${img(p.icon, 20)}${p.name}${p.id === now ? ' (NOW)' : ''}<span class="n">${qs.filter(q => q.done).length}/${qs.length} ${shut ? '+' : '-'}</span></button>${shut ? '' : qs.map(questHtml).join('') || '<p class="muted">Nothing here today.</p>'}</div>`;
+      return `<div class="phase"><button class="phase-h ${p.id === now ? 'now' : ''}" id="ph-${p.id}" data-act="phase" data-v="${p.id}" aria-expanded="${!shut}">${img(p.icon, 20)}${p.name}${p.id === now ? ' (NOW)' : ''}<span class="n">${qs.filter(q => q.done).length}/${qs.length} ${shut ? '+' : '-'}</span></button>${shut ? '' : qs.map(questHtml).join('') || '<p class="muted">Nothing here today. Enjoy that.</p>'}</div>`;
     }).join('')}${addHtml()}</div>${learnHtml()}${timerHtml()}</div>`;
 };
 
@@ -1474,7 +1664,7 @@ function restHtml(home) {
 const nextBadge = s => S().nextGym === s.id ? '<span class="up-next">UP NEXT</span>' : '';
 function lastSplit(s) {
   const last = S().workoutLog.filter(w => s.id === 'H' ? /-[HABC]$/.test(w.k) : w.k.endsWith('-' + s.id)).at(-1);
-  if (!last) return 'Fresh!';
+  if (!last) return 'Not done yet';
   const days = E.diffDays(last.d, S().lastDay);
   return 'Last done: ' + (days <= 0 ? 'today' : plural(days, 'day') + ' ago');
 }
@@ -1580,6 +1770,7 @@ function splitCard(s, w) {
         e === 'extension' ? 'Optional: drop the weight on the last set.' : '';
       return `<div class="ex well">${optional ? `<span class="optional">OPTIONAL / ${e === 'face' ? 'SHOULDER HEALTH' : 'FINISHER'}</span>` : lead ? '<span class="optional">FRESH LEAD-IN</span>' : ''}<div class="row">
         <button class="lift-name grow" data-act="expand" ${attrs} aria-expanded="${open}"><span class="head">${open ? '-' : '+'} ${esc(name)}</span><br>${texts[e] || liftCue(e, rows, units, x.legacy)} <span class="cyan">${x.sets[e].filter(Boolean).length}/${rows.length}</span></button>
+        <button class="help" id="guide-${id}-${e}" data-act="guide" ${attrs} aria-haspopup="dialog" aria-label="How to do ${esc(name)}">?</button>
         <button class="check" data-act="ex" ${attrs} aria-pressed="${all}" aria-label="${esc(name)} complete"${x.done ? ' disabled' : ''}><i></i></button></div>
         ${musclePills(muscles)}<p class="lift-cue">${esc(cue)}</p>
         ${hint ? `<p class="small muted">${hint}</p>` : ''}
@@ -1594,9 +1785,20 @@ function splitCard(s, w) {
     ${stretchHtml(w, id)}
     ${x.done ? `<button class="btn block" data-act="repeat" data-s="${id}">${x.done === S().lastDay ? 'DONE TODAY' : 'RUN IT AGAIN'}</button>` : `<button class="btn block big ${ready ? 'primary' : ''}" data-act="finish" data-s="${id}" aria-disabled="${!ready}">FINISH SESSION</button><p class="small amber">Guaranteed CRIT / +${xpOf(55)} XP / 50 DMG / 12 G</p>`}</article>`;
 }
+function guideModal(s, e) {
+  const x = E.session(trainWeek(), s), ex = D.EXERCISES[e], lift = selectedLift(e, x);
+  const guide = D.guideFor(x.swaps[e] || ex.name), [main, ...assist] = lift.muscles, custom = guide === D.CUSTOM_GUIDE;
+  const slot = (n, name, body) => `<section class="slot"><h3><i>${n}</i>${name}</h3>${body}</section>`, list = a => `<ul>${a.map(t => `<li>${esc(t)}</li>`).join('')}</ul>`;
+  const m = openModal({ title: lift.name, icon: 'dumbbell', backdrop: true, render: () => `
+    ${custom ? '<p class="amber small">Custom swap. I don\'t know this one, so these are general tips. Muscles are the goal of the slot it replaced.</p>' : ''}
+    ${slot(1, 'SETUP', list(guide.setup))}${slot(2, 'EXECUTION CUES', list(guide.cues))}
+    ${slot(3, 'TARGET MUSCLES', `<div class="row wrap"><span class="small">Main</span>${musclePills([main])}</div>${assist.length ? `<div class="row wrap assist"><span class="small">Also</span>${musclePills(assist)}</div>` : ''}`)}
+    ${slot(4, 'GROWTH TIP', `<p>${esc(guide.growth)}</p>`)}` });
+  m.el.classList.add('guide'); $('.sheet', m.el).classList.add('system');
+}
 function swapModal(s, e) {
   const ex = D.EXERCISES[e], x = E.session(trainWeek(), s);
-  const m = openModal({ title: 'SWAP LIFT', icon: 'dumbbell', render: () => `<p>${esc(selectedLift(e, x).name)} / Changing lifts clears this exercise's sets.</p>
+  const m = openModal({ title: 'SWAP LIFT', icon: 'dumbbell', render: () => `<p>${esc(selectedLift(e, x).name)} / Swapping clears the sets you logged for it today.</p>
     ${[ex, ...ex.swaps].map(option => `<button class="btn swap-option" data-act="pick-swap" data-v="${esc(option.name)}" aria-pressed="${(x.swaps[e] || ex.name) === option.name}">
       <span>${esc(option.display || option.name)}</span>
       <span class="row wrap"><span class="cyan">${esc(option.shift || 'Original: ' + ex.muscles[0])}</span>
@@ -1621,13 +1823,13 @@ function activityModal(kind) {
   const toggle = (id, label, on) => `<button id="${id}" class="switch" role="switch" aria-checked="${on}" data-act="toggle"><span class="tog"></span>${label}</button>`;
   const grades = ['V0','V1','V2','V3','V4','V5','V6','V7','V8','V8+','5.7','5.8','5.9','5.10','5.11','5.12','5.13'];
   const m = openModal({ title: run ? 'LOG RUN' : climb ? 'LOG CLIMB' : 'WILDCARD', icon: run ? 'shoe' : climb ? 'chalk' : 'star', render: () => `
-    ${!run && !climb ? '<p class="gold">I Still Did Something Today!</p>' + coreButton : ''}
+    ${!run && !climb ? '<p class="gold">Anything that got you moving goes here.</p>' + coreButton : ''}
     ${chips('activity-type', names, run && !warm ? names[1] : names[0])}
     ${run ? `<label class="f">MILES<input id="miles" class="in" type="number" inputmode="decimal" step="any" min="0.01" max="1000" placeholder="0.0"></label>
       <div class="chips">${[0.5, 1, 3.1, 5, 8].map(n => `<button class="btn" data-act="miles" data-v="${n}">${n}</button>`).join('')}</div>` :
       climb ? `<label class="f">GRADE (OPTIONAL)<select id="grade" class="in"><option value="">Not graded</option>${grades.map(v => `<option>${v}</option>`).join('')}</select></label>` :
       `<label class="f" hidden id="custom-sport">ACTIVITY NAME<input class="in" maxlength="60"></label>${chips('intensity', ['Light', 'Moderate', 'Hard'], 'Moderate')}`}
-    ${climb ? '' : `<label class="f">MINUTES ${run ? '(OPTIONAL)' : '(15-180+ / 20+ TO SAVE)'}<input id="minutes" class="in" inputmode="numeric" type="number" min="${run ? 0 : 15}" max="1440"></label>`}
+    ${climb ? '' : `<label class="f">MINUTES ${run ? '(OPTIONAL)' : '(15 MINIMUM, 20+ FOR FUEL)'}<input id="minutes" class="in" inputmode="numeric" type="number" min="${run ? 0 : 15}" max="1440"></label>`}
     ${toggle('friends', 'With friends', false)}${toggle('count-bingo', 'Count toward Bingo', true)}
     <label class="f">NOTE (OPTIONAL)<input id="activity-note" class="in" maxlength="200"></label>
     <p class="small muted">${run ? '2 paid warmups / day. First full run pays 25 XP, extras 10 XP.' : climb ? 'First climb pays 30 XP each day.' : 'Up to 45 XP each for your first two sports today.'}</p>
@@ -1644,8 +1846,8 @@ function activityModal(kind) {
       label: type() === 'Custom' ? $('#custom-sport input').value.trim() : '', intensity: $('#intensity .on')?.dataset.v,
       friends: checked('#friends'), bingo: checked('#count-bingo'), note: $('#activity-note').value });
     if (!r) return nope(el, run ? 'Enter positive miles and optional whole minutes.' : 'Enter 15-1440 whole minutes and a name for Custom.');
-    m.close(); render(); reward(r, at); bingoReward(r.bingo, at);
-    if (!r.a.xp) toast('Logged in Stats. Daily reward limit reached.');
+    m.close(); render(); reward(r, at, 'chime', D.activityPraise(E.today().activities.at(-1))); bingoReward(r.bingo, at);
+    if (!r.a.xp) toast('Logged in Stats. You already hit the paid limit for today.');
   };
 }
 function machineModal() {
@@ -1661,7 +1863,7 @@ function machineModal() {
 RENDER.train = () => {
   const w = trainWeek(), cur = E.weekOf();
   const prs = S().prs.slice(-4).reverse();
-  return `<div class="section"><h2>${img('shoe', 24)}LOG ACTIVITY<span class="end">${E.today().combo ? 'COMBO!' : 'HYBRID'}</span></h2>${activityButtons()}<button class="btn block" data-act="machine">+ LOG OTHER MACHINE</button>${activityRows()}</div>
+  return `<div class="section"><h2>${img('shoe', 24)}LOG ACTIVITY<span class="end">${E.today().combo ? 'COMBO' : 'HYBRID'}</span></h2>${activityButtons()}<button class="btn block" data-act="machine">+ LOG OTHER MACHINE</button>${activityRows()}</div>
     <div class="desktop-group training"><h2>${img('dumbbell', 24)}SRC / HYBRID<span class="end">WEEK ${w}</span></h2>
     <div class="weeks">${D.PLAN.map((_, i) => `<button class="btn ${i + 1 === w ? 'on' : ''}" data-act="week" data-v="${i + 1}" aria-pressed="${i + 1 === w}" aria-label="Week ${i + 1}"><span class="${i + 1 === cur ? 'cur' : ''}">W${i + 1}</span><span class="pip">${D.SESSIONS.map(s => `<i class="${(S().sessions[`W${i + 1}-${s.id}`] || {}).done ? 'on' : ''}"></i>`).join('')}</span></button>`).join('')}</div>
     <div class="two splits">${D.SESSIONS.map((s, i) => `<button class="btn ${i === UI.card ? 'on' : ''}" data-act="split" data-v="${i}" aria-pressed="${i === UI.card}">${s.name}${nextBadge(s)}</button>`).join('')}</div>
@@ -1920,11 +2122,12 @@ async function saveDay(el) {
     const deferred = day.quests.filter(q => q.core && q.deferred).length;
     const left = day.quests.filter(q => q.core && !q.done && !q.deferred).length + D.CLASSES.filter(c => E.scheduled(c.id) && !day.learn[c.id].done).length;
     if (!day.cut && (left || deferred)) {
-      const go = await ask('LIGHT IT NOW?', `${plural(left, 'daily task')} unfinished. ${plural(deferred, 'daily quest')} deferred to tomorrow. Saving now skips today's full-clear chest (+60 XP, +30 gold, +15 HP).`, 'LIGHT THE FIRE', { no: 'KEEP GOING', icon: 'camp' });
+      const go = await ask('LIGHT IT NOW?', `${plural(left, 'daily task')} unfinished. ${plural(deferred, 'daily quest')} deferred to tomorrow. Saving now skips today's full-clear bonus (+60 XP, +30 gold, +15 HP).`, 'LIGHT THE FIRE', { no: 'KEEP GOING', icon: 'camp' });
       if (!go) return;
     }
   }
   UI.busy = true;
+  const rough = H().cursed || H().hollow || day.quests.filter(q => q.done && q.shrunk).length > 1;
   const r = E.lightCampfire();
   if (!r) { UI.busy = false; return; }
   sfx('save'); win(4); burst(centre(el), SPARK, 44, 190); render();
@@ -1932,8 +2135,8 @@ async function saveDay(el) {
     flash('#ffae33'); flashClass('escape', 1200); burst(centre(), [...BLOOD, ...SPARK], 60, 240);
   }
   if (r.stoke) { float(centre(el), `+${r.banked} BANKED`, 'cyan'); buzz(40); }
-  else await banner(r.uncursed ? 'PENALTY ESCAPED!' : 'DAY SAVED', `${r.banked} XP banked at ${fmtX(r.mult)}`, { icon: 'camp', color: '#ffae33', buzz: [40, 60, 40, 60, 90] });
-  if (r.relit) await banner('FIRE RELIT!', 'Redemption complete. Back to 60 HP.', { icon: 'camp', color: '#4ce062', sound: 'save' });
+  else await banner(r.uncursed ? 'PENALTY ESCAPED' : 'DAY SAVED', `${r.banked} XP banked at ${fmtX(r.mult)}`, { icon: 'camp', color: '#ffae33', praise: day.weekendRest?.on ? 'rest' : rough ? 'hardSave' : 'save', buzz: [40, 60, 40, 60, 90] });
+  if (r.relit) await banner('FIRE RELIT', 'Two days in a row. Back to 60 HP.', { icon: 'camp', color: '#4ce062', sound: 'save' });
   if (r.levels.length) { win(3); await levelBanner(r.before, r.after); }
   await floorBanners(r.floors);
   await bingoReward(r.bingo);
@@ -1945,7 +2148,9 @@ async function floorBanners(floors) {
 }
 function levelBanner(from, to) {
   const got = []; for (let l = from + 1; l <= to; l++) if (D.UNLOCKS[l]) got.push(D.UNLOCKS[l]);
-  return banner('LEVEL UP!', `Level ${to} ${E.rank(to)}${got.length ? `. New in camp: ${got.join(', ').toLowerCase()}` : ''}`, { icon: 'crown', sound: 'level', buzz: [30, 30, 30, 30, 100] });
+  // A level won back after going Hollow has no second chest.
+  const chests = H().pendingChests.filter(l => l > from && l <= to).length;
+  return banner('LEVEL UP!', `Level ${to} ${E.rank(to)}${got.length ? `. New in camp: ${got.join(', ').toLowerCase()}` : ''}.${chests ? ` ${chests > 1 ? chests + ' chests' : 'A chest'} waiting in camp.` : ''}`, { icon: 'crown', sound: 'level', buzz: [30, 30, 30, 30, 100] });
 }
 function recap(r) {
   const day = E.today(), rc = day.recap, c = E.counts(), row = (a, b, cls = '') => `<li><span>${a}</span><b class="${cls}">${b}</b></li>`;
@@ -1957,12 +2162,12 @@ function recap(r) {
       rows.push(row('Loose XP earned', r.base, 'amber'), row('Flame multiplier', fmtX(r.mult)));
       if (r.soul) rows.push(row('Dropped Soul reclaimed', '+' + r.soul, 'violet'));
       rows.push(row('XP banked', '+' + (r.banked + (r.soul || 0)), 'cyan'));
-      if (r.chest) rows.push(row('Full-clear chest', `+${r.chest.gold} G${r.chest.hp ? `, +${r.chest.hp} HP` : ''}, +${r.chest.xp} XP`, 'gold'));
+      if (r.chest) rows.push(row('Full-clear bonus', `+${r.chest.gold} G${r.chest.hp ? `, +${r.chest.hp} HP` : ''}, +${r.chest.xp} XP`, 'gold'));
       if (r.uncursed) rows.push(row('Curse', 'LIFTED', 'green'));
       if (r.trial && !r.relit) rows.push(row('Redemption trial', `${r.trial}/2`, 'red'));
     } else rows.push(row('XP banked', '+' + rc.banked, 'cyan'), row('Flame multiplier', fmtX(rc.mult)));
     rows.push(row('Quests, classes, workouts', `${c.quests + c.shrunk}, ${c.learn}, ${c.workouts}`), row('Boss damage today', day.dmg, 'red'), row('Streak', plural(H().streak, 'day'), 'amber'), row('Level', H().level), row('HP', `${H().hp}/100`));
-    return `<div class="scene" id="recap-scene"></div><p class="stamp">SAVED</p><ul class="rows">${rows.join('')}</ul><div class="well" style="padding:12px"><h3 class="amber">FIRST UP TOMORROW</h3><p>${esc(E.tomorrowFirst())}</p></div><button class="btn primary big block" data-act="bed">HEAD TO BED</button><p class="muted small" style="text-align:center">The day is closed. Nothing else is owed.</p>`;
+    return `<div class="scene" id="recap-scene"></div><p class="stamp">SAVED</p><ul class="rows">${rows.join('')}</ul><div class="well" style="padding:12px"><h3 class="amber">FIRST UP TOMORROW</h3><p>${esc(E.tomorrowFirst())}</p></div>${H().pendingChests.length ? `<button class="btn block" id="recap-chest" data-act="chest">${img('chest', 24)}OPEN ${plural(H().pendingChests.length, 'CHEST').toUpperCase()}</button>` : ''}<button class="btn primary big block" data-act="bed">HEAD TO BED</button><p class="muted small" style="text-align:center">That's today closed. You don't owe it anything else.</p>`;
   } });
   m.after = () => { const s = $('#recap-scene', m.el); s.append(cv); X.Diorama.attach(cv); };
   m.after();
@@ -1970,11 +2175,42 @@ function recap(r) {
   return m;
 }
 
+function chestModal() {
+  if (!H().pendingChests.length) return;
+  let level = Math.min(...H().pendingChests), got = null, line = '', busy = false;
+  const row = (a, b, cls) => `<li><span>${a}</span><b class="${cls}">${b}</b></li>`;
+  const m = openModal({ title: 'LEVEL-UP CHEST', icon: 'crown', color: '#b07a1e', backdrop: true, render: () => {
+    const left = H().pendingChests.length;
+    if (!got) return `<div class="chest-box"><button class="chest-art" data-act="chest-open" aria-label="Open the level ${level} chest">${img('chest', 128)}</button></div>
+      <p class="head amber" style="text-align:center">LEVEL ${level}</p><button class="btn primary big block" id="chest-go" data-act="chest-open">OPEN IT</button>`;
+    return `<div class="chest-box open">${img('chestOpen', 128)}</div><p class="chest-line" role="status">${esc(line)}</p>
+      <ul class="rows">${row('Gold', '+' + got.base, 'gold')}${got.hp ? row('Healed', `+${got.hp} HP`, 'green') : ''}${got.extra ? row('Defer Shield', '+1', 'cyan') : ''}${got.wards ? row('Soul Ward', '+1', 'violet') : ''}
+      ${got.overflow.map(k => row(`${k === 'extra' ? 'Shields' : 'Wards'} already full`, `+${D.CHEST.overflow[k]} G`, 'gold')).join('')}</ul>
+      <button class="btn primary big block" id="chest-go" data-act="${left ? 'chest-next' : 'close'}">${left ? `NEXT CHEST (${left} LEFT)` : 'NICE'}</button>`;
+  } });
+  m.el.classList.add('chest-modal');
+  m.next = () => { level = Math.min(...H().pendingChests); got = null; sfx('open'); m.refresh(); };
+  m.open = async () => {
+    if (busy || got) return;
+    busy = true;
+    const art = $('.chest-art', m.el), quiet = still();
+    if (!quiet) { art.classList.add('shaking'); sfx('tick'); buzz([20, 60, 20, 60, 30]); await wait(650); }
+    busy = false;
+    if (!m.el.isConnected) return;
+    got = E.claimChest(level);
+    if (!got) { m.close(); render(true); toast('That chest was already opened on your other device.'); return; }
+    line = say('chest');
+    render(true);
+    const at = centre($('.chest-box', m.el));
+    burst(at, [...SPARK, '#fff8e0'], 56, 190); win(2); sfx('level'); buzz([40, 40, 120]);
+    float(at, `+${got.gold} G`, 'gold', 120); setTimeout(() => sfx('coin'), 420);
+  };
+}
 function bedtime() {
-  const start = performance.now();
+  const start = performance.now(), line = say('bedtime');
   const m = openModal({ title: 'NIGHTFALL', closable: false, onClose: () => A.ambience(false), render: () => `
     <canvas width="192" height="112" aria-label="The hero rests beside glowing coals"></canvas>
-    <div class="rest-card"><h3>RESTING · HP RECOVERING · SEE YOU TOMORROW</h3><p class="muted small">Tomorrow: ${esc(E.tomorrowFirst())}</p>
+    <div class="rest-card"><p class="rest-line">${esc(line)}</p><h3>RESTING · HP RECOVERING</h3><p class="muted small">Tomorrow: ${esc(E.tomorrowFirst())}</p>
     <button class="text-btn" data-act="wake">Wake / Back to Camp</button></div>` });
   m.el.classList.add('nightfall');
   m.draw = (ms, reduced) => {
@@ -1985,10 +2221,11 @@ function bedtime() {
   A.ambience(S().settings.ambient);
 }
 function penaltyZone(html) {
+  const way = E.gate().mode === 'holiday' ? 'one class or any movement, plus 2 quests' : `${D.FUEL.target} fuel, one class or real movement, 2 quests`;
   const m = openModal({ title: 'PENALTY ZONE', icon: 'skull', closable: false, render: () => `
     <canvas class="desert" width="192" height="112" aria-label="Giant Desert Centipede"></canvas>
     <div class="system alarm form"><h3>PENALTY QUEST: SURVIVE</h3>${html}
-    <p>Streak broken. Cursed: 0.75x XP.</p><p>Today: learn or move, finish 2 quests, then light the fire. Reclaim 75% of the Dropped Soul.</p></div>
+    <p>Streak broken. Cursed: 0.75x XP.</p><p>To get out today: ${way}. Shrunk ones count. Lighting the fire gets back 75% of the Dropped Soul.</p></div>
     <button class="btn danger block" data-act="close">ENTER CAMP</button>` });
   m.el.classList.add('penalty');
   m.draw = (ms, reduced) => X.drawPenalty($('canvas', m.el), reduced ? 0 : ms / 1000);
@@ -2039,14 +2276,14 @@ async function syncDay() {
   if (E.checkArmed()) {
     render();
     await banner('WINTER HARDCORE', 'Stakes are live', { color: '#ff6229', icon: 'skull', sound: 'curse', buzz: [80, 60, 160] });
-    await openModal({ title: 'HARDCORE STAKES', icon: 'skull', color: '#b3401c', render: () => `<p>Winter quarter has started. From tonight:</p><ul class="rows"><li>Unsaved day<b class="red">-25 HP, Cursed</b></li><li>Loose XP<b class="red">40% drops</b></li><li>Boss alive at its deadline<b class="red">-15 HP, -50 XP</b></li><li>HP reaches 0<b class="red">Hollowed, -1 level</b></li></ul><p>Bad day? Shrink one quest, do 15 minutes and light the fire. That counts.</p><button class="btn primary big block" data-act="close">BEGIN WEEK 1</button>` }).done;
+    await openModal({ title: 'HARDCORE STAKES', icon: 'skull', color: '#b3401c', render: () => `<p>Winter quarter has started. From tonight:</p><ul class="rows"><li>Unsaved day<b class="red">-25 HP, Cursed</b></li><li>Loose XP<b class="red">40% drops</b></li><li>Boss alive at its deadline<b class="red">-15 HP, -50 XP</b></li><li>HP reaches 0<b class="red">Hollowed, -1 level</b></li></ul><p>The fire needs 6 fuel now, and one class or real movement in the mix. Tap the fuel bar to see what pays. On a bad day, shrink the quests. They still count.</p><button class="btn primary big block" data-act="close">BEGIN WEEK 1</button>` }).done;
   }
 }
 async function report(ev) {
   if (!ev.length) return;
   const has = t => ev.some(e => e.type === t), boss = ev.filter(e => e.type === 'boss');
   if (has('hollow')) { shake(); flash('#e83b4a'); await banner('HOLLOWED', 'The fire went out', { color: '#e83b4a', icon: 'skull', sound: 'curse', buzz: [100, 60, 200] }); }
-  if (boss.length) { shake(); flash('#e83b4a'); await banner('BOSS STRIKES!', boss[boss.length - 1].name, { color: '#e83b4a', icon: 'boss_' + boss[boss.length - 1].sprite, sound: 'damage' }); }
+  if (boss.length) { shake(); flash('#e83b4a'); await banner('BOSS STRIKES', boss[boss.length - 1].name, { color: '#e83b4a', icon: 'boss_' + boss[boss.length - 1].sprite, sound: 'damage' }); }
   const line = e => {
     const d = `<span class="muted">${nice(e.d)}</span><br>`;
     if (e.type === 'miss' && e.n > 1) return [`<span class="muted">${nice(e.d)} to ${nice(e.to)}</span><br>Missed ${e.n} saves`, e.hp ? `-${e.hp} HP` : '', 'red'];
@@ -2154,7 +2391,7 @@ function settingsModal() {
     <div class="section"><h3 class="amber">DAY COMPASS</h3>${sw('compassExpanded', 'Expand Day Compass', s.compassExpanded, 'Suggested windows never cost HP.')}
       ${weekendSettings()}</div>
     <div class="section"><h3 class="amber">CLASS SCHEDULE</h3>
-      <p class="small muted">Edit labels, days, times and Zoom. Class days count toward the full-clear chest.</p>
+      <p class="small muted">Edit labels, days, times and Zoom. Class days count toward the full-clear bonus.</p>
       ${D.CLASSES.map(c => `<button class="btn" data-act="sched" data-v="${c.id}"><span class="grow" style="color:${c.color}">${esc(S().schedule.labels[c.id])}</span>${S().schedule[c.id].map(d => DAYN[d]).join(' ') || 'EDIT'}</button>`).join('')}</div>
     <div class="section"><h3 class="amber">DISPLAY AND SOUND</h3><div>${sw('crt', 'CRT scanlines', s.crt)}${sw('reduced', 'Reduced motion', s.reduced)}${sw('sound', 'Sound', !s.muted)}${navigator.vibrate ? sw('haptics', 'Vibration', s.haptics) : ''}</div>
       <button class="btn" data-act="test-sound">TEST SOUND</button><p class="cyan" role="status" id="audio-status">Audio session: ${A.session()}</p>
@@ -2182,11 +2419,12 @@ function importModal() {
   openModal({ title: 'IMPORT SAVE', icon: 'chestOpen', render: () => `<label class="f">BACKUP FILE<input class="in" id="im-file" type="file" accept="application/json,.json,text/plain" data-in="file"></label><label class="f">OR PASTE TEXT<textarea class="in" id="im-text" spellcheck="false" autocapitalize="off"></textarea></label><button class="btn primary block" data-act="import-go">REPLACE CURRENT SAVE</button>` });
 }
 function bossPreview() {
+  const all = [D.TRAINING_BOSS, ...D.ENCOUNTERS, ...D.ROAMING];
   let i = 0; const cv = document.createElement('canvas'), a = new X.BossActor(cv); cv.style.cssText = 'width:200px;height:200px';
-  const m = openModal({ title: 'BOSS PREVIEW', icon: 'skull', onClose: () => { UI.preview = null; }, render: () => `<p class="small amber">May spoil future bosses.</p><div class="well" id="bp" style="display:grid;place-items:center;padding:12px"></div><p class="head" style="text-align:center">${D.ENCOUNTERS[i].name}<br><span class="small muted">${D.ENCOUNTERS[i].hp} HP</span></p><div class="btns"><button class="btn" data-act="bp" data-n="-1">PREV</button><button class="btn" data-act="bp" data-n="1">NEXT</button></div><div class="btns"><button class="btn danger" data-act="bp" data-v="hit">HIT</button><button class="btn primary" data-act="bp" data-v="kill">DEFEAT</button></div>` });
+  const m = openModal({ title: 'BOSS PREVIEW', icon: 'skull', onClose: () => { UI.preview = null; }, render: () => `<p class="small amber">May spoil future bosses.</p><div class="well" id="bp" style="display:grid;place-items:center;padding:12px"></div><p class="head" style="text-align:center">${all[i].name}<br><span class="small muted">${all[i].hp} HP</span></p><div class="btns"><button class="btn" data-act="bp" data-n="-1">PREV</button><button class="btn" data-act="bp" data-n="1">NEXT</button></div><div class="btns"><button class="btn danger" data-act="bp" data-v="hit">HIT</button><button class="btn primary" data-act="bp" data-v="kill">DEFEAT</button></div>` });
   m.after = () => $('#bp', m.el).append(cv); m.after();
-  UI.preview = a; a.set(D.ENCOUNTERS[0].sprite, false);
-  m.step = n => { i = (i + n + D.ENCOUNTERS.length) % D.ENCOUNTERS.length; a.shards = null; a.set(D.ENCOUNTERS[i].sprite, false); m.refresh(); };
+  UI.preview = a; a.set(all[0].sprite, false);
+  m.step = n => { i = (i + n + all.length) % all.length; a.shards = null; a.set(all[i].sprite, false); m.refresh(); };
   m.act = v => { if (a.dead) { a.shards = null; a.set(a.kind, false); return; } if (v === 'hit') { a.hit(); sfx('hit'); shake(); float(centre(cv), '-40', 'red'); } else { a.shatter(); sfx('bossDown'); shake(); burst(centre(cv), SPARK, 40, 170); } };
 }
 let fakeTimer = 0;
@@ -2195,7 +2433,7 @@ function fake(over, ms = 5000) {
   fakeTimer = setTimeout(() => { UI.fake = null; render(); }, ms);
 }
 function sandbox(v) {
-  if (v === 'penalty') return penaltyZone('<p>Preview only / -25 HP / 40% loose XP dropped as a Soul.</p>');
+  if (v === 'penalty') return penaltyZone('<p>Preview only. The real one costs 25 HP and drops 40% of loose XP as a Soul.</p>');
   if (v === 'bed') return bedtime();
   if (v === 'hero') return heroPreview(true);
   if (v === 'sanctuary') return sanctuaryPreview();
@@ -2203,9 +2441,9 @@ function sandbox(v) {
   while (top()) top().close();
   const at = { x: innerWidth / 2, y: innerHeight / 2 };
   if (v === 'dmg') { fake({ hp: 25 }); pain(at, 75, 0); }
-  if (v === 'curse') { fake({ cursed: true, hp: 75 }); shake(); flash('#b366ff'); banner('CURSED!', 'Preview only', { color: '#b366ff', icon: 'heartCursed', sound: 'curse' }); }
+  if (v === 'curse') { fake({ cursed: true, hp: 75 }); shake(); flash('#b366ff'); banner('CURSED', 'Preview only', { color: '#b366ff', icon: 'heartCursed', sound: 'curse' }); }
   if (v === 'hollow') { fake({ hp: 0, hollow: { trial: 0 }, streak: 0 }); shake(); flash('#e83b4a'); banner('HOLLOWED', 'Preview only', { color: '#e83b4a', icon: 'skull', sound: 'curse' }); }
-  if (v === 'shield') { fake({ hp: 85 }); pain(at, 15, 20, 'shield'); banner('SHIELD BROKEN!', 'Preview only', { color: '#7fb5ff', icon: 'shieldBroken' }); }
+  if (v === 'shield') { fake({ hp: 85 }); pain(at, 15, 20, 'shield'); banner('SHIELD BROKEN', 'Preview only', { color: '#7fb5ff', icon: 'shieldBroken' }); }
   if (v === 'level') { fake({ level: 7, streak: 7 }, 9000); win(3); banner('LEVEL UP!', 'Preview: the level 7 camp', { icon: 'crown', sound: 'level' }); }
 }
 
@@ -2251,8 +2489,18 @@ const ACT = {
   },
   'weekend-rest': () => {
     if (!E.toggleWeekendRest()) return;
-    render(); $('[data-act="weekend-rest"]').focus({ preventScroll: true });
+    render(); if (E.today().weekendRest.on) praise('rest'); $('[data-act="weekend-rest"]').focus({ preventScroll: true });
   },
+  'rest-checkin': () => {
+    if (!E.restCheckIn()) return;
+    render(); win(2);
+    banner('RESTING', 'Checked in. Recovery counts today.', { icon: 'tent', color: '#93ebac', sound: 'save', praise: 'rest' });
+  },
+  fuel: () => { sfx('open'); fuelModal(); },
+  guide: el => { sfx('open'); guideModal(el.dataset.s, el.dataset.e); },
+  chest: () => { sfx('open'); chestModal(); },
+  'chest-open': () => top().open(),
+  'chest-next': () => top().next(),
   'rhythm-run': () => { ACT.tab($('#nav-train')); activityModal('run'); },
   'rhythm-focus': el => {
     const section = $('#' + el.dataset.v);
@@ -2281,7 +2529,7 @@ const ACT = {
   'save-pool': () => top().submit(),
   reroll: el => {
     if (!E.reroll(el.dataset.id)) return nope(el, 'No spare quest in this pool.');
-    sfx('chime'); render(); toast('Rerolled. Next free roll tomorrow.');
+    sfx('chime'); render(); toast('Swapped. Next free one is tomorrow.');
   },
   'test-sound': () => { const ok = A.test(); $('#audio-status').textContent = `Audio session: ${A.session()}${ok ? '' : ' / unavailable'}`; },
   teleport: floorTeleport,
@@ -2299,7 +2547,7 @@ const ACT = {
   settings: () => { sfx('open'); settingsModal(); },
 
   phase: el => { UI.shut[el.dataset.v] = !UI.shut[el.dataset.v]; sfx('tap'); render(); },
-  'q-done': el => { const at = centre(el), r = E.completeQuest(el.dataset.id); render(); reward(r, at); },
+  'q-done': el => { const at = centre(el), q = E.today().quests.find(x => x.id === el.dataset.id), r = E.completeQuest(el.dataset.id); render(); if (r) reward(r, at, 'chime', D.questPraise(q)); },
   'q-undo': el => { if (E.undoQuest(el.dataset.id)) { sfx('undo'); render(); } },
   'q-shrink': el => { E.shrinkQuest(el.dataset.id); sfx('tap'); render(); },
   'q-defer': async el => {
@@ -2314,12 +2562,12 @@ const ACT = {
     render();
     if (!r.broke) { sfx('defer'); buzz(25); float(at, 'DEFERRED', 'gold'); toast(`${img('shield', 16)}Moved to tomorrow. ${plural(E.shields(), 'Shield')} left.`); return; }
     pain(at, r.hp, r.xp, 'shield');
-    banner('SHIELD BROKEN!', r.safe ? 'Safe mode: no damage taken' : [r.hp && `-${r.hp} HP`, r.xp && `-${r.xp} XP`, '1.0x tomorrow'].filter(Boolean).join(', '), { color: '#7fb5ff', icon: 'shieldBroken' });
+    banner('SHIELD BROKEN', r.safe ? 'Safe mode: no damage taken' : [r.hp && `-${r.hp} HP`, r.xp && `-${r.xp} XP`, '1.0x tomorrow'].filter(Boolean).join(', '), { color: '#7fb5ff', icon: 'shieldBroken' });
     if (r.hollow) banner('HOLLOWED', `The fire went out. Level ${H().level}.`, { color: '#e83b4a', icon: 'skull', sound: 'curse', buzz: [100, 60, 200] });
   },
   'q-del': async el => {
     const q = E.today().quests.find(x => x.id === el.dataset.id); if (!q) return;
-    const v = q.core ? await ask('DELETE DAILY QUEST?', `"${esc(q.title)}"<br><br>Deleting a daily gives up today's full-clear chest.`, 'JUST TODAY', { alt: 'EVERY DAY', danger: true }) : await ask('DELETE QUEST?', `"${esc(q.title)}"`, 'DELETE', { danger: true });
+    const v = q.core ? await ask('DELETE DAILY QUEST?', `"${esc(q.title)}"<br><br>Deleting a daily gives up today's full-clear bonus.`, 'JUST TODAY', { alt: 'EVERY DAY', danger: true }) : await ask('DELETE QUEST?', `"${esc(q.title)}"`, 'DELETE', { danger: true });
     if (v) { E.deleteQuest(q.id, v === 'alt'); sfx('undo'); render(); }
   },
   'add-open': () => { UI.add = { title: '', shrink: '', phase: phaseNow(), tier: 'M', repeat: false }; sfx('open'); render(); $('#add-title').focus(); },
@@ -2335,19 +2583,19 @@ const ACT = {
   learn: el => {
     const id = el.dataset.v, at = centre(el);
     if (E.today().learn[id].done) { if (E.undoLearn(id)) { sfx('undo'); render(); } else nope(el, 'Already banked by the campfire.'); return; }
-    const r = E.completeLearn(id); render(); reward(r, at, r.living ? 'living' : 'chime');
-    if (r.all) banner('ALL FOUR CLASSES!', 'Guaranteed critical hit', { icon: 'crown', color: '#2de2e6' });
-    if (r.discipline) banner('DISCIPLINE FULL!', `${r.a.heal ? `+${r.a.heal} HP, ` : ''}+30 gold`, { icon: 'potion', color: '#b366ff', sound: 'living' });
+    const r = E.completeLearn(id); render(); reward(r, at, r.living ? 'living' : 'chime', r.all ? '' : r.living ? 'living' : 'study');
+    if (r.all) banner('ALL FOUR CLASSES', 'Guaranteed critical hit', { icon: 'crown', color: '#2de2e6', praise: 'crit' });
+    if (r.discipline) banner('DISCIPLINE FULL', `${r.a.heal ? `+${r.a.heal} HP, ` : ''}+30 gold`, { icon: 'potion', color: '#b366ff', sound: 'living' });
   },
 
   't-len': el => { UI.mins = el.dataset.v === 'custom' ? 'custom' : +el.dataset.v; sfx('tap'); render(); },
   't-start': el => { const m = UI.mins === 'custom' ? Math.floor(+UI.custom) : UI.mins; if (!(m >= 10 && m <= 180)) { nope(el, 'Pick 10 to 180 minutes.'); return; } E.startTimer(m); wake(true); sfx('timer'); render(); },
   't-pause': () => { E.pauseTimer(); wake(!!S().timer.running); sfx('tap'); render(); },
-  't-drop': async () => { if (await ask('ABANDON SPRINT?', 'No penalty, but no XP either.', 'ABANDON', { no: 'KEEP GOING', danger: true, icon: 'hourglass' })) { E.dropTimer(); wake(false); sfx('undo'); render(); } },
+  't-drop': async () => { if (await ask('ABANDON SPRINT?', 'No penalty. No XP either. Sometimes that is the right call.', 'ABANDON', { no: 'KEEP GOING', danger: true, icon: 'hourglass' })) { E.dropTimer(); wake(false); sfx('undo'); render(); } },
   save: el => saveDay(el),
   quarter: async el => {
     const q = E.quarterStats(), r = E.claimQuarter(); if (!r) return;
-    burst(centre(el), SPARK, 50, 200); win(4); render(); await banner('QUARTER CLEAR!', `+${r.xp} XP, +${r.gold} gold`, { icon: 'chestOpen', sound: 'bossDown', buzz: [60, 60, 200] });
+    burst(centre(el), SPARK, 50, 200); win(4); render(); await banner('QUARTER CLEAR', `+${r.xp} XP, +${r.gold} gold`, { icon: 'chestOpen', sound: 'bossDown', buzz: [60, 60, 200] });
     openModal({ title: 'WINTER 2027', icon: 'chestOpen', color: '#b07a1e', render: () => `<ul class="rows">${[['Days saved', q.saved], ['Days missed', q.missed], ['Quests done', q.quests], ['Classes logged', q.learn], ['Workouts', q.workouts], ['Bosses slain', q.bosses], ['XP earned', q.xp], ['Best push-ups', q.push], ['Best pull-ups', q.pull]].map(([a, b]) => `<li><span>${a}</span><b class="gold">${b}</b></li>`).join('')}</ul><button class="btn primary big block" data-act="close">SPRING AWAITS</button>` });
   },
 
@@ -2379,15 +2627,14 @@ const ACT = {
   'quick-core': el => {
     const at = centre(el), r = E.logActivity({ kind: 'sport', type: 'Core & Stretch', minutes: 15, intensity: 'Light' });
     if (!r) return nope(el, 'Could not log Core & Stretch.');
-    top()?.close(); render(); reward(r, at);
-    toast('Core & Stretch logged · 15 min. Undo in Train before banking.');
+    top()?.close(); render(); reward(r, at, 'chime', 'stretch', '15 min logged. You can undo it in Train until you bank.');
   },
   stretch: el => {
     const at = centre(el), r = E.toggleStretch(trainWeek(), el.dataset.s, +el.dataset.i);
     if (!r) return nope(el, 'This stretch is locked.');
     render();
-    if (r.bonus) reward(r.bonus, at);
-    else sfx(r.checked ? 'tick' : 'undo');
+    if (r.bonus) { reward(r.bonus, at); if (!r.bonus.stretch) stretchBanner(r.bonus); }
+    else { sfx(r.checked ? 'tick' : 'undo'); if (r.checked) praise('stretch'); }
   },
   'undo-activity': el => { if (E.undoActivity(el.dataset.id)) { sfx('undo'); render(); refreshTop(); } },
   set: el => { const { s, e, i } = el.dataset, v = E.toggleSet(trainWeek(), s, e, +i); if (v === null) { nope(el, 'Session already cleared.'); return; } sfx(v ? 'tick' : 'undo'); buzz(15); render(); },
@@ -2396,16 +2643,16 @@ const ACT = {
     const at = centre(el), r = E.finishSession(trainWeek(), el.dataset.s);
     if (!r) return nope(el, 'Check off every exercise and add reps for each weight.');
     render(); reward(r, at);
-    banner('SESSION CLEAR!', `CRIT +${r.a.xp} XP / ${r.a.dmg} DMG / +${r.a.gold} G`, { icon: 'dumbbell', color: '#4ce062' });
-    if (r.records.length) banner('PR SLAYED!', r.records.join(' / '), { icon: 'crown', sound: 'level' });
+    banner('SESSION CLEAR', `CRIT +${r.a.xp} XP / ${r.a.dmg} DMG / +${r.a.gold} G`, { icon: 'dumbbell', color: '#4ce062', praise: 'workout' });
+    if (r.records.length) banner('NEW PR', r.records.join(' / '), { icon: 'crown', sound: 'level', praise: 'pr' });
   },
   repeat: el => { if (E.repeatSession(trainWeek(), el.dataset.s)) { sfx('open'); render(); } else nope(el, 'Cleared today. Repeat it from tomorrow.'); },
   pr: el => {
     const f = $('#pr-' + el.dataset.v), at = centre(el), r = E.logPR(el.dataset.v, f.value);
     if (!r) { nope(f, 'Enter your reps first.'); return; }
     f.value = ''; render();
-    if (r.isPR) { reward(r, at, 'crit'); win(3); banner('PR SLAYED!', `${E.bestPR(el.dataset.v)} ${el.dataset.v === 'push' ? 'push-ups' : 'pull-ups'}, up from ${r.old}. +${r.a.xp} XP`, { icon: 'crown', sound: 'level', buzz: [40, 40, 120] }); }
-    else { sfx('chime'); toast(`Logged. Your best is still ${r.old}.`); }
+    if (r.isPR) { reward(r, at, 'crit'); win(3); banner('NEW PR', `${E.bestPR(el.dataset.v)} ${el.dataset.v === 'push' ? 'push-ups' : 'pull-ups'}, up from ${r.old}. +${r.a.xp} XP`, { icon: 'crown', sound: 'level', buzz: [40, 40, 120], praise: 'reps' }); }
+    else { sfx('chime'); toast(`Logged. Best is still ${r.old}. Testing it takes nerve too.`); }
   },
   'pr-undo': () => { if (E.undoPR()) { sfx('undo'); render(); } },
   'r-start': el => { const s = +el.dataset.v; UI.rest = { total: s, endAt: Date.now() + s * 1000, hold: el.dataset.hold }; wake(true); sfx('timer'); render(); },
@@ -2510,7 +2757,8 @@ function tick() {
     const l = E.timerLeft();
     if (t.running && l <= 0) {
       const r = E.finishTimer(); wake(false); render();
-      reward(r, centre($('#btn-save'))); banner('SPRINT COMPLETE!', `+${r.a.xp} XP. Stand up, drink water.`, { icon: 'hourglass', color: '#2de2e6', sound: 'timer', buzz: [100, 60, 100, 60, 200] });
+      reward(r, centre($('#btn-save')), 'timer'); buzz([100, 60, 100, 60, 200]);
+      praise('sprint', { note: `Sprint done, +${r.a.xp} XP`, ms: 9000 });
     } else if ($('#t-clock')) { $('#t-clock').textContent = mmss(l); $('#t-bar').style.width = `calc((100% - 6px)*${(1 - l / t.total).toFixed(3)})`; if (t.running) $('#t-glass img').src = X.url(l % 2 ? 'hourglass2' : 'hourglass'); }
   }
   if (UI.rest) {
