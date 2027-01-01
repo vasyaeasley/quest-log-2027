@@ -6,61 +6,68 @@
 const QUARTER = {
   start: '2027-01-04', instructionEnd: '2027-03-12', finalsStart: '2027-03-13', end: '2027-03-19',
   /* Zero-penalty holidays. Add more dates here (YYYY-MM-DD) if you want them. */
-  restDays: { '2027-01-18': 'MLK DAY' },
+  restDays: { '2027-01-18': 'MLK DAY', '2027-02-15': "PRESIDENTS' DAY" },
   milestones: [
     { date: '2027-01-04', name: 'Quarter Start', note: 'Week 1. Hardcore stakes arm.' },
     { date: '2027-01-18', name: 'MLK Rest Shrine', note: 'No missed-day penalty.' },
     { date: '2027-02-01', name: 'Midterm Boss Wave', note: 'Weeks 5 and 6.' },
+    { date: '2027-02-15', name: "Presidents' Day Shrine", note: 'No missed-day penalty.' },
     { date: '2027-03-12', name: 'Last Day of Instruction', note: 'The Lich strikes tonight.' },
     { date: '2027-03-13', name: 'Finals Gauntlet', note: 'Final boss. Exams Mar 13 and 15-19.' },
     { date: '2027-03-19', name: 'Quarter Clear', note: 'Grand Chest opens.' }
   ]
 };
 
-/* One encounter per week. A living boss strikes when its end date rolls over. */
+/* One encounter per week. HP is tuned to about five to seven days of real work (roughly 70-100 damage a day).
+ * A living boss strikes when its end date rolls over. */
 const ENCOUNTERS = [
-  { id: 'W1', week: 1, start: '2027-01-04', end: '2027-01-10', sprite: 'slime', name: 'CRYPT SENTINEL', hp: 400, taunt: 'It hunts the hours you lose.' },
-  { id: 'W2', week: 2, start: '2027-01-11', end: '2027-01-17', sprite: 'golem', name: 'MOSS COLOSSUS', hp: 450, taunt: 'Slow, patient, made of backlog.' },
-  { id: 'W3', week: 3, start: '2027-01-18', end: '2027-01-24', sprite: 'automaton', name: 'CLOCKWORK REAPER', hp: 500, taunt: 'Every tick obeys a Lagrangian.' },
-  { id: 'W4', week: 4, start: '2027-01-25', end: '2027-01-31', sprite: 'juggernaut', name: 'PENDULUM JUGGERNAUT', hp: 550, taunt: 'Every minute swings back harder.' },
-  { id: 'W5', week: 5, start: '2027-02-01', end: '2027-02-07', sprite: 'wraith', name: 'STORM WRAITH', hp: 750, taunt: 'Midterm wave. Curl up or fight.' },
-  { id: 'W6', week: 6, start: '2027-02-08', end: '2027-02-14', sprite: 'serpent', name: 'VOLTAIC ARC-SERPENT', hp: 800, taunt: 'A closed loop of unfinished work.' },
-  { id: 'W7', week: 7, start: '2027-02-15', end: '2027-02-21', sprite: 'chimera', name: 'ALCHEMICAL CHIMERA', hp: 600, taunt: 'Three heads, one unbalanced equation.' },
-  { id: 'W8', week: 8, start: '2027-02-22', end: '2027-02-28', sprite: 'hydra', name: 'CATALYST HYDRA', hp: 650, taunt: 'It lowers the barrier to quitting.' },
-  { id: 'W9', week: 9, start: '2027-03-01', end: '2027-03-07', sprite: 'furnace', name: 'CRUCIBLE FURNACE-TITAN', hp: 700, taunt: 'Finish the lab report first.' },
-  { id: 'W10', week: 10, start: '2027-03-08', end: '2027-03-12', sprite: 'lich', name: 'SYLLABUS LICH', hp: 800, taunt: 'Every topic you skipped, risen.' },
-  { id: 'FINALS', week: 11, start: '2027-03-13', end: '2027-03-19', sprite: 'dragon', name: 'OBSIDIAN EXAM DRAGON', hp: 900, taunt: 'Everything you learned, all at once.' }
+  { id: 'W1', week: 1, start: '2027-01-04', end: '2027-01-10', sprite: 'slime', name: 'CRYPT SENTINEL', hp: 560, taunt: 'It hunts the hours you lose.' },
+  { id: 'W2', week: 2, start: '2027-01-11', end: '2027-01-17', sprite: 'golem', name: 'MOSS COLOSSUS', hp: 520, taunt: 'Slow, patient, made of backlog.' },
+  { id: 'W3', week: 3, start: '2027-01-18', end: '2027-01-24', sprite: 'automaton', name: 'CLOCKWORK REAPER', hp: 540, taunt: 'Every tick obeys a Lagrangian.' },
+  { id: 'W4', week: 4, start: '2027-01-25', end: '2027-01-31', sprite: 'juggernaut', name: 'PENDULUM JUGGERNAUT', hp: 560, taunt: 'Every minute swings back harder.' },
+  { id: 'W5', week: 5, start: '2027-02-01', end: '2027-02-07', sprite: 'wraith', name: 'STORM WRAITH', hp: 640, taunt: 'Midterm wave. Curl up or fight.' },
+  { id: 'W6', week: 6, start: '2027-02-08', end: '2027-02-14', sprite: 'serpent', name: 'VOLTAIC ARC-SERPENT', hp: 660, taunt: 'A closed loop of unfinished work.' },
+  { id: 'W7', week: 7, start: '2027-02-15', end: '2027-02-21', sprite: 'chimera', name: 'ALCHEMICAL CHIMERA', hp: 580, taunt: 'Three heads, one unbalanced equation.' },
+  { id: 'W8', week: 8, start: '2027-02-22', end: '2027-02-28', sprite: 'hydra', name: 'CATALYST HYDRA', hp: 620, taunt: 'It lowers the barrier to quitting.' },
+  { id: 'W9', week: 9, start: '2027-03-01', end: '2027-03-07', sprite: 'furnace', name: 'CRUCIBLE FURNACE-TITAN', hp: 640, taunt: 'Finish the lab report first.' },
+  { id: 'W10', week: 10, start: '2027-03-08', end: '2027-03-12', sprite: 'lich', name: 'SYLLABUS LICH', hp: 500, taunt: 'Every topic you skipped, risen.' },
+  { id: 'FINALS', week: 11, start: '2027-03-13', end: '2027-03-19', sprite: 'dragon', name: 'OBSIDIAN EXAM DRAGON', hp: 760, taunt: 'Everything you learned, all at once.' }
 ];
-const TRAINING_BOSS = { sprite: 'dummy', name: 'OAKEN SPARRING POST', hp: 250, taunt: 'Harmless. Hit it all you want.' };
+const TRAINING_BOSS = { sprite: 'dummy', name: 'OAKEN SPARRING POST', hp: 400, taunt: 'Harmless. Hit it all you want.' };
 const ROAMING = [
-  { sprite: 'cairn', name: 'WANDERING GOLEM', hp: 500, taunt: 'Off-season sparring partner.' },
-  { sprite: 'stray', name: 'STRAY WRAITH', hp: 550, taunt: 'Lost on the way to a midterm.' },
-  { sprite: 'rustbot', name: 'RUSTED AUTOMATON', hp: 500, taunt: 'Still counting down to something.' },
-  { sprite: 'feral', name: 'FERAL CHIMERA', hp: 600, taunt: 'Escaped the lab over break.' }
+  { sprite: 'cairn', name: 'WANDERING GOLEM', hp: 560, taunt: 'Off-season sparring partner.' },
+  { sprite: 'stray', name: 'STRAY WRAITH', hp: 600, taunt: 'Lost on the way to a midterm.' },
+  { sprite: 'rustbot', name: 'RUSTED AUTOMATON', hp: 560, taunt: 'Still counting down to something.' },
+  { sprite: 'feral', name: 'FERAL CHIMERA', hp: 640, taunt: 'Escaped the lab over break.' }
 ];
 
-const RANKS = [[18, 'S-RANK MONARCH'], [13, 'A-RANK VANGUARD'], [8, 'B-RANK KNIGHT'], [4, 'C-RANK FIGHTER'], [1, 'E-RANK NOVICE']];
+/* Total XP to reach them: C 1,590 / B 6,710 / A 9,750 / S 12,240. S also needs everything in S_GATE. */
+const RANKS = [[19, 'S-RANK MONARCH'], [16, 'A-RANK VANGUARD'], [12, 'B-RANK KNIGHT'], [4, 'C-RANK FIGHTER'], [1, 'E-RANK NOVICE']];
 const UNLOCKS = { 2: 'Lantern and backpack', 3: 'Physics tomes and alchemy bottle', 4: 'Climbing rope and chalk bag', 5: 'Hovering crystal beacon', 7: 'Stone banner and gilded chest' };
-const STREAK_TIERS = [[21, 2, 'FLAME ASCENDED'], [14, 1.75, ''], [7, 1.5, ''], [3, 1.25, ''], [0, 1, '']];
+const S_GATE = { bosses: 7, overdrives: 15, curfewHits: 40, curfewRate: 0.8, slips: 7 };
+const STREAK_TIERS = [[21, 1.12, 'FLAME ASCENDED'], [14, 1.09, ''], [7, 1.06, ''], [3, 1.03, ''], [0, 1, '']];
 
+/* Daily pay. Bare minimum lands near 100 XP a day, steady near 150, hard consistency near 200. */
 const TIERS = {
-  S: { xp: 10, dmg: 8, gold: 2, label: 'MINOR' },
-  M: { xp: 20, dmg: 15, gold: 3, label: 'STANDARD' },
-  L: { xp: 35, dmg: 25, gold: 5, label: 'MAJOR' }
+  S: { xp: 4, dmg: 4, gold: 1, label: 'MINOR' },
+  M: { xp: 7, dmg: 8, gold: 3, label: 'STANDARD' },
+  L: { xp: 11, dmg: 12, gold: 4, label: 'MAJOR' }
 };
 const REWARD = {
-  learn: { xp: 30, dmg: 25, gold: 5 }, living: { xp: 25, dmg: 10 }, discipline: { hp: 10, gold: 30 },
-  workout: { xp: 55, dmg: 50, gold: 12 }, pr: { xp: 120, dmg: 50, gold: 10 }, sprint: { xp: 20, dmg: 10, gold: 3 },
-  warmup: { xp: 10, dmg: 5, gold: 1 }, run: { xp: 25, dmg: 18, gold: 4 }, climb: { xp: 30, dmg: 22, gold: 5 },
-  combo: { xp: 25, dmg: 20, gold: 5 },
-  stretch: { xp: 10, dmg: 5, gold: 2 },
-  fullClear: { xp: 60, gold: 30, hp: 15 }, boss: { xp: 100, gold: 75, hp: 15 },
-  tile: { xp: 100, gold: 50 }, line: { xp: 300, gold: 150 }, quarter: { xp: 250, gold: 200 }
+  learn: { xp: 15, dmg: 15, gold: 4 }, living: { xp: 3, dmg: 5 }, discipline: { hp: 10, gold: 10 },
+  workout: { xp: 50, dmg: 40, gold: 12 }, pr: { xp: 40, dmg: 25, gold: 8 }, sprint: { xp: 4, dmg: 4, gold: 1 },
+  warmup: { xp: 3, dmg: 3, gold: 1 }, run: { xp: 20, dmg: 20, gold: 5 }, climb: { xp: 22, dmg: 22, gold: 5 },
+  combo: { xp: 10, dmg: 10, gold: 3 }, extraRun: 5, sport: { base: 4, per: 6, max: 20, dmg: 20, gold: 4 },
+  stretch: { xp: 4, dmg: 4, gold: 1 },
+  trial: { xp: 35, dmg: 25, gold: 6 }, redGate: { xp: 55, dmg: 40, gold: 12 }, lock: { xp: 12, dmg: 12, gold: 4 },
+  overdrive: { xp: 12, dmg: 10, gold: 4 }, forgeBurst: { xp: 60, gold: 40 },
+  fullClear: { xp: 20, gold: 12, hp: 15 }, boss: { xp: 60, gold: 50, hp: 15 },
+  tile: { xp: 30, gold: 25 }, line: { xp: 90, gold: 75 }, quarter: { xp: 250, gold: 200 }
 };
 const PENALTY = { missHp: 25, soulDrop: 0.4, soulReclaim: 0.75, curse: 0.75, shieldHp: 15, shieldXp: 20, bossHp: 15, bossXp: 50, trialDays: 2, trialHp: 60 };
 
-/* Levels 1-4 climb by `early`, everything after by `step`. sync.js reads the same totals through QuestEngine. */
-const XP_CURVE = { base: 80, early: 20, earlyLevels: 4, step: 32 };
+/* need(level) = base + step * (level - 1). sync.js reads the same totals through QuestEngine. */
+const XP_CURVE = { base: 510, step: 20 };
 
 /* Campfire fuel. Everything is derived from the day's records, so nothing here can drift during a sync. */
 const FUEL = {
@@ -69,6 +76,7 @@ const FUEL = {
   learn: 2, living: 0.5, livingCap: 1,
   workout: 3, run: 3, climb: 3, sport: 3, sportMinutes: 20,
   warmup: 0.5, warmupCap: 1, mobility: 0.5, mobilityCap: 1, sprint: 0.5, sprintCap: 1,
+  trial: 1, deepMinutes: 25,
   cursedQuests: 2,
   coreMinutes: 15,
   // sportCounts: let a 20-min sport stand in for the weekend run, climb or workout
@@ -76,7 +84,21 @@ const FUEL = {
 };
 
 /* One chest per level gained. A bonus over its cap turns into the gold listed in overflow. */
-const CHEST = { gold: 40, perLevel: 10, hp: 15, shieldEvery: 3, wardEvery: 5, maxExtra: 2, maxWards: 3, overflow: { extra: 110, wards: 150 } };
+const CHEST = { gold: 25, perLevel: 5, hp: 15, shieldEvery: 3, wardEvery: 5, maxWards: 3, overflow: { shield: 120, wards: 150 } };
+
+/* Shrink Tokens and Defer Shields. Both start at 2 and hold at 3. */
+const PASSES = { start: 2, cap: 3, forgeDays: 7, shopDays: 14, legacyGold: 110 };
+
+/* One-time wipe at midnight Pacific on Jan 4, as a UTC instant so time zones cannot move it. */
+const SEASON = { id: 'winter2027_jan4', at: Date.parse('2027-01-04T08:00:00Z'), day: '2027-01-04' };
+
+/* Minutes past midnight for the night that just ended. Nights are named after the evening they start on. */
+const CURFEW = {
+  tz: 'America/Los_Angeles', week: { warn: -30, limit: 0 }, late: { warn: 60, limit: 90 }, lateNights: [5, 6],
+  opens: 21 * 60, rollover: 4 * 60, checkInUntil: 14 * 60, aura: 1.15, miss: 8, missAgain: 18,
+  zones: [['America/Los_Angeles', 'Pacific (UCR)'], ['America/Denver', 'Mountain'], ['America/Chicago', 'Central'], ['America/New_York', 'Eastern'], ['Europe/London', 'London'], ['Europe/Berlin', 'Central Europe'], ['Asia/Tokyo', 'Tokyo'], ['device', "This device's clock"]]
+};
+const GYM_DAYS = [1, 3, 5];
 
 const PHASES = [
   { id: 'morning', name: 'MORNING', icon: 'tent', from: 4 },
@@ -90,35 +112,37 @@ const ALL = [0, 1, 2, 3, 4, 5, 6];
 const quest = (id, phase, title, shrink, tier = 'M') => ({ id: 'pool-' + id, phase, title, shrink, tier, days: ALL, pool: true });
 const QUESTS = [
   quest('alarm', 'morning', 'Feet on the floor within 5 min of the alarm, no scrolling in bed', 'Sit up and get your feet off the bed before any app'),
-  quest('thanks', 'morning', 'Name 3 things that went okay lately', 'Name 1. Good coffee counts', 'S'),
-  quest('daylight', 'morning', 'Daylight and a big glass of water before the phone', 'One glass of water by the window', 'S'),
+  quest('thanks', 'morning', 'Write the 3 things that would make today a win, on paper', 'Write 1', 'S'),
+  quest('daylight', 'morning', 'First 30 min awake with no phone: water, clothes, bag packed', 'First 10 min, no phone'),
   quest('bed', 'morning', "Make the bed so you can't crawl back in", 'Pull the blanket flat', 'S'),
   quest('desk', 'campus', 'Start library/desk block with phone zipped in bag (no 30m scroll)', '15 min, phone face-down across table', 'L'),
   quest('hard', 'campus', 'Open the hard problem before texts or feeds', 'Read problem 1 and copy it down'),
   quest('away', 'campus', 'Attend scheduled classes with phone silent & away', 'Stay phone-free for the first 30 min'),
   quest('derive', 'campus', 'Ask 1 real question or do 1 derivation from scratch, no peeking', 'Just write the starting equation', 'L'),
   quest('room', 'living', 'Study 45 min in living room before walking near bedroom PC', '15 min living room start', 'L'),
-  quest('steam', 'living', 'Zero Steam/game launches until daily Learn + Movement hit', 'Wait 15 min & solve 1 step first'),
-  quest('body', 'living', 'Move for real: climb, run, lift, or play something with friends', '10 push-ups and 2 strict pull-ups'),
+  quest('steam', 'living', 'Zero Steam/game launches until the workout or trial is logged', 'Wait 15 min & do one set first'),
+  quest('body', 'living', 'Move for real: climb, run, lift, or play something with friends', '10 push-ups and 15 squats, right where you are'),
   quest('park', 'evening', 'Park phone charger across the room before midnight', 'Flip phone grayscale & put out of reach'),
   quest('bag', 'evening', 'Pack gym shoes/chalk bag + water bottle for tomorrow', 'Shoes by the door', 'S'),
   quest('reset', 'evening', '2 min clearing the desk, 5 min stretching, then bed', 'Just clear the desk', 'S'),
-  { ...quest('weekend-wake', 'morning', 'Up within 1 hr of weekday wake time + sunlight', 'Open the curtains and drink water', 'S'), days: [6, 0] },
+  { ...quest('weekend-wake', 'morning', 'Up within 1 hr of weekday wake time, first hour off the PC', 'Out of bed, 15 min off every screen', 'S'), days: [6, 0] },
   { ...quest('weekend-bingo', 'living', 'Complete 1 Bingo tile step (or log toward a counter)', 'Choose the next tiny step', 'S'), days: [6, 0] },
   { ...quest('weekend-reset', 'living', '20-min apartment/room/laundry reset or grocery/meal prep', 'Put away five things'), days: [6, 0] },
   { ...quest('weekend-pack', 'evening', '5-min Sunday pack: bag, gym shoes & water bottle ready for Monday', 'Put your bag by the door', 'S'), days: [0] }
 ];
 
-/* v1.5 wording. A stored template still using it gets the new text; anything you edited is left alone. */
+/* Earlier wordings. A stored template still using it gets the new text; anything you edited is left alone. */
 const OLD_QUEST_TEXT = {
-  'pool-alarm': ['Feet on floor within 5 min of alarm (no bed scrolling)', 'Sit upright & drop feet off bed before opening any app'],
-  'pool-thanks': ["Name 3 things you're grateful for today", 'Name 1 genuine thing'],
-  'pool-daylight': ['Sunlight + big glass of water before phone apps', '1 glass of water by the window'],
-  'pool-bed': ["Make bed immediately so you don't crawl back in", 'Pull blanket flat'],
-  'pool-hard': ['Open the hard problem FIRST before checking texts/feeds', 'Read & copy problem #1'],
-  'pool-derive': ['Ask 1 question or solve 1 derivation from scratch (no peeking)', 'Write out the starting equation alone'],
-  'pool-body': ['Active body check: climb, run, lift, or sport w/ friends', '10 push-ups + 2 strict pull-ups'],
-  'pool-reset': ['2-min desk/room reset + 5 min stretch before bed', 'Clear just your workspace']
+  'pool-alarm': [['Feet on floor within 5 min of alarm (no bed scrolling)', 'Sit upright & drop feet off bed before opening any app']],
+  'pool-thanks': [["Name 3 things you're grateful for today", 'Name 1 genuine thing'], ['Name 3 things that went okay lately', 'Name 1. Good coffee counts']],
+  'pool-daylight': [['Sunlight + big glass of water before phone apps', '1 glass of water by the window'], ['Daylight and a big glass of water before the phone', 'One glass of water by the window']],
+  'pool-bed': [["Make bed immediately so you don't crawl back in", 'Pull blanket flat']],
+  'pool-hard': [['Open the hard problem FIRST before checking texts/feeds', 'Read & copy problem #1']],
+  'pool-derive': [['Ask 1 question or solve 1 derivation from scratch (no peeking)', 'Write out the starting equation alone']],
+  'pool-body': [['Active body check: climb, run, lift, or sport w/ friends', '10 push-ups + 2 strict pull-ups'], ['Move for real: climb, run, lift, or play something with friends', '10 push-ups and 2 strict pull-ups']],
+  'pool-reset': [['2-min desk/room reset + 5 min stretch before bed', 'Clear just your workspace']],
+  'pool-weekend-wake': [['Up within 1 hr of weekday wake time + sunlight', 'Open the curtains and drink water']],
+  'pool-steam': [['Zero Steam/game launches until daily Learn + Movement hit', 'Wait 15 min & solve 1 step first']]
 };
 
 const WEEKEND = {
@@ -174,7 +198,7 @@ const SESSIONS = [
   { id: 'P', name: 'UPPER PUSH', focus: 'Chest, Shoulders & Triceps', note: 'Mon/Fri noon; skip Wed lab 6-9 PM.', order: ['push', 'incline', 'dip', 'raise', 'drop'] },
   { id: 'R', name: 'UPPER PULL', focus: 'Back (Lats + Upper), Rear Shoulders & Biceps', note: 'Rest a day before climbing.', order: ['pull', 'row', 'lat', 'curl', 'face'], optional: 'face' },
   { id: 'L', name: 'LEGS & CORE', focus: 'Quads, Hamstrings, Glutes, Calves & Abs', note: 'Fits weekends or Fri after class.', order: ['squat', 'rdl', 'extension', 'core', 'calf'], optional: 'calf' },
-  { id: 'H', name: 'HOME / EXPRESS', focus: 'Full Body: Chest, Back, Shoulders & Core', note: 'Exam day or before Wed lab.', order: ['push', 'pull', 'ohp', 'plank'] }
+  { id: 'H', name: 'HOME / EXPRESS', focus: 'Full Body: Chest, Back, Shoulders & Core', note: 'Exam day or before Wed lab. Just the two 15s and the floor.', order: ['push', 'dbrow', 'ohp', 'plank'] }
 ];
 // The first muscle is the primary target. Keep saved exercise names stable for PR history.
 const move = (name, muscles, cue, gear, difficulty = 'SAME', shift = '', reason = '') =>
@@ -208,6 +232,9 @@ const EXERCISES = {
   pull: lift('', move('PULL-UPS', 'Lats/Biceps/Upper Back', 'Build a wider back. Pull chest toward bar, lower slowly.', 'BW'),
     move('Assisted Pull-Up Machine', 'Lats/Biceps', 'Drive elbows down and lower slowly.', 'MACHINE', 'EASIER', 'Same: Lats', 'Extra support helps build full reps.'),
     move('Weighted Chin-Ups', 'Lats/Biceps', 'Use palms facing you and avoid swinging.', 'BW + LOAD', 'HARDER', 'More: Biceps', 'Add weight once strict reps feel easy.')),
+  dbrow: lift('15-20', move('15-lb DB Row', 'Upper Back/Lats/Biceps', 'Hinge, flat back, pull to your pocket.', 'DB'),
+    move('DB Rear Shoulder Fly', 'Rear Shoulders/Upper Back', 'Hinge and open your arms wide, slowly.', 'DB', 'SAME', 'More: Rear shoulders', 'Light weight feels heavy here.'),
+    move('PULL-UPS', 'Lats/Biceps/Upper Back', 'Pull chest toward bar, lower slowly.', 'BW', 'HARDER', 'More: Lats', 'Only if you are doing this one at the SRC.')),
   row: lift('6-10', move('Chest-Supported / Hammer Strength Row', 'Upper Back/Lats/Biceps', 'Build upper back. Pull elbows back without rocking.', 'MACHINE'),
     move('Seated Cable Row', 'Upper Back/Lats/Biceps', 'Pull toward your ribs with a tall chest.', 'CABLE', 'SAME', 'Same: Upper back', 'Choose a comfortable handle and grip.'),
     move('Barbell Bent-Over Row', 'Upper Back/Lats/Abs', 'Hinge at the hips and pull to your ribs.', 'BAR', 'HARDER', 'More: Core', 'Train your trunk to hold you steady.')),
@@ -342,6 +369,14 @@ const GUIDES = {
     ['Set the seat so the pad meets the middle of your chest.', 'Reach forward and take the handles.', 'Plant your feet and keep your chest on the pad.'],
     ['Drive your elbows back and squeeze your shoulder blades.', 'Chest stays glued to the pad.', 'Let your arms reach all the way forward over 2-3 seconds.'],
     'Let your shoulder blades spread at the front before each pull. That extra range is where upper back gets built.'),
+  '15-lb DB Row': form(
+    ['Hinge at the hips until your chest is close to parallel with the floor.', 'Soft knees, flat back, one dumbbell in each hand.', 'Brace like someone is about to poke your stomach.'],
+    ['Pull your elbows toward your back pockets, not toward your ears.', 'Hold the top for a full second.', 'Lower for 3 seconds. Light weight only works if you go slow.'],
+    'Fifteens get easy fast, so spend the progress on tempo. Once 20 slow reps is clean, go one arm at a time with a 2-second squeeze.'),
+  'DB Rear Shoulder Fly': form(
+    ['Hinge forward with a flat back and let the dumbbells hang under your chest.', 'Turn your palms to face each other, elbows slightly bent.'],
+    ['Open your arms out wide like you are pushing two walls apart.', 'Stop at shoulder height and pause.', 'Lower slowly. If you have to swing, do fewer.'],
+    'These muscles are small. Chase a burn in the back of your shoulders, not a bigger number.'),
   'Seated Cable Row': form(
     ['Feet on the plates, knees soft.', 'Sit tall and start with your arms long.', 'Use the close handle for lats, a wider bar for upper back.'],
     ['Pull the handle to your lower ribs.', 'Keep your torso still. No rowing-boat swing.', 'Return slowly and feel the stretch.'],
@@ -652,17 +687,38 @@ const PRAISE = {
     'Good boy. The day is over and you got through it.', 'You did enough. I mean it. Lights out.', 'Whatever is still on your mind can wait for daylight.', "Head down, shoulders soft. I'm proud of you.",
     'You gave it an honest shot today. Sleep like someone who did.', 'Nothing left to solve tonight.', "I've got faith in tomorrow's you. He just needs the sleep.", 'Phone across the room, blanket up. Goodnight.',
     'You were good today, even in the parts that were messy.', 'Rest now. The fire will still be here.', "The problem set won't get easier at 1 AM. You will, after sleep.", 'Good boy. Close your eyes, you are done.'
+  ],
+  // Trials, Overdrives and the curfew
+  trial: [
+    'Trial cleared. Nobody made you do that.', 'Your arms will have opinions tomorrow. Good.', 'That number used to sound like a lot.', 'Floor, sweat, done. Next.', 'The System asked. You answered.',
+    'Weakest version of you would have skipped that one.', 'Rep by rep. That is the whole secret, sadly.', 'Cleared it on an ordinary day. Those are the ones that stack.', 'Logged. You are harder to stop than last week.', 'Solid. Shake it out and go eat.'
+  ],
+  redgate: [
+    'The gate went red and you walked in anyway.', "That was a third more than you signed up for. You're still standing.", 'Most people turn around at the door.', 'Red Gate closed. Quiet in there now.', 'You got picked, and you made it look like a mistake to pick you.',
+    'Lungs on fire, job done.', "That's going in the story.", 'It was supposed to hurt you. Look at that.', 'Came out the other side with the lights still on.', 'Nobody saw it. It happened anyway.'
+  ],
+  overdrive: [
+    'Overdrive cleared. That lift belongs to you now.', "The slow ones don't lie. You held every second.", 'Extra work, same form. That is the hard part.', 'It got heavier and you got calmer.', 'You could have skipped it and nobody would know. You would.',
+    'Good. That set is the one that changes things.', "That's a real one in the bank.", 'Bar moved because you told it to.', 'Ugly last rep, honest last rep.', 'Hit the surprise lift head-on. Respect.'
+  ],
+  curfew: [
+    'Good boy. Screens off, the night can have itself back.', 'One more match was never going to be one more match. Goodnight.', 'You stopped while it was still fun. That is hard.', 'Tomorrow just got easier. Sleep.', "Lights out on time. I'm proud of you for that one.",
+    'The queue will be there tomorrow. So will you, rested.', 'Good boy. Charger across the room, eyes shut.', 'That is how you win a morning. Now rest.', "Nothing good was left on that screen anyway.", 'Early enough to dream properly. Off you go.'
+  ],
+  feat: [
+    'You cannot buy this one. That is the point.', 'The System noticed.', 'Wear it. You know what it cost.', 'That one came out of sweat, not gold.', 'Rare drop. You were the grind.',
+    'Anyone who sees it will have to ask how.', 'Earned, not found.', 'That one has your name under it now.'
   ]
 };
 const PRAISE_TIERS = {
   1: ['small', 'morning', 'shrunk', 'stretch', 'warmup'],
-  2: ['study', 'living', 'sprint', 'soft', 'core', 'run', 'climb', 'sport'],
-  3: ['workout', 'pr', 'reps', 'hardrun', 'hardclimb', 'combo', 'boss', 'crit', 'bingo', 'bingoLine', 'chest', 'save', 'hardSave', 'rest', 'stretched', 'bedtime']
+  2: ['study', 'living', 'sprint', 'soft', 'core', 'run', 'climb', 'sport', 'trial', 'curfew'],
+  3: ['redgate', 'overdrive', 'feat', 'workout', 'pr', 'reps', 'hardrun', 'hardclimb', 'combo', 'boss', 'crit', 'bingo', 'bingoLine', 'chest', 'save', 'hardSave', 'rest', 'stretched', 'bedtime']
 };
 
 /* Which voice answers a finished quest. Shrunk always gets the soft one. */
 const QUEST_PRAISE = { 'pool-desk': 'study', 'pool-hard': 'study', 'pool-derive': 'study', 'pool-room': 'study', 'pool-body': 'sport', 'pool-weekend-reset': 'soft' };
-const questPraise = q => q.shrunk ? 'shrunk' : q.tier === 'S' ? (q.phase === 'morning' ? 'morning' : 'small') :
+const questPraise = q => q.shrunk ? 'shrunk' : q.trial ? (q.trial.family === 'focus' ? 'study' : q.trial.red ? 'redgate' : q.trial.family === 'mobility' ? 'soft' : 'trial') : q.tier === 'S' ? (q.phase === 'morning' ? 'morning' : 'small') :
   QUEST_PRAISE[q.core] || (['morning', 'evening'].includes(q.phase) ? 'soft' : 'core');
 /* Runs and climbs at or past these get the big banner. */
 const HARD = { miles: 5, minutes: 60, grades: ['V5', 'V6', 'V7', 'V8', 'V8+', '5.11', '5.12', '5.13'] };
@@ -697,7 +753,104 @@ const STRETCHES = {
     hold('Wall Calf & Knee-to-Wall Ankle Stretch', 35, 'Keep heel down and gently bend the knee toward the wall.')] },
   H: { minutes: 4, focus: 'Full Body', moves: [chest, hip, { ...hamstring, name: 'Hamstring Fold' }].map(m => ({ ...m, seconds: 30 })) }
 };
-const BASELINE = { push: 12, pull: 3 };
+/* ---------- Daily Physical Trials ----------
+ * {n} is the day's target: base + step * familyTier, then x1.25-1.35 on a Red Gate day.
+ * The first muscle group is the one the 48-hour cooldown checks. equipment: 'src' = scheduled SRC gym days only, 'bands' = needs the Settings toggle. */
+const FAMILIES = {
+  push: { label: 'PUSH', base: 35, step: 5, wins: 3, unit: 'reps' },
+  legs: { label: 'LEGS', base: 45, step: 5, wins: 2, unit: 'reps' },
+  core: { label: 'CORE', base: 120, step: 15, wins: 2, unit: 'sec' },
+  db_upper: { label: 'DB UPPER', base: 36, step: 4, wins: 3, unit: 'reps' },
+  db_lower: { label: 'DB LOWER', base: 40, step: 4, wins: 2, unit: 'reps' },
+  src_pull: { label: 'SRC PULL', base: 9, step: 2, wins: 3, unit: 'reps' }
+};
+const trial = (id, family, muscles, title, desc, o = {}) => {
+  const f = FAMILIES[family];
+  return { id, family, muscles, equipment: o.gear || [], title, desc, baseTarget: o.base ?? f?.base ?? 0, unit: o.unit || f?.unit || 'min', stepPerTier: o.step ?? f?.step ?? 0, isRedGateEligible: o.red ?? !!f, ...(o.lock && { lock: o.lock }) };
+};
+const DB = { gear: ['db15'] }, SRC = { gear: ['src'] }, BANDS = { gear: ['bands'] };
+const TRIALS = [
+  trial('push-classic', 'push', ['push', 'core'], '{n} push-ups before the day ends', 'Chest to the floor every rep. Sets of 6-8 with a minute between is plenty.'),
+  trial('push-ladder', 'push', ['push', 'core'], 'Push-up ladder to {n} reps', 'Climb 2, 4, 6, 8, then start over until you get there.'),
+  trial('push-tempo', 'push', ['push', 'core'], '{n} slow push-ups, 3 seconds down', 'Count the three seconds out loud. Your brain will try to cheat.', { base: 24, step: 3 }),
+  trial('push-pike', 'push', ['push'], '{n} pike push-ups', 'Hips high, head between your hands. Shoulders do the work.', { base: 20, step: 3 }),
+  trial('push-close', 'push', ['push'], '{n} close-grip push-ups', 'Hands under your chest, elbows brushing your ribs.', { base: 26, step: 4 }),
+  trial('push-study', 'push', ['push', 'core'], '{n} push-ups, one set per study break', 'Every time you stand up from the desk, drop and do a set.'),
+  trial('legs-squat', 'legs', ['legs'], '{n} bodyweight squats', 'Below parallel, heels down. Break it into three sets.'),
+  trial('legs-lunge', 'legs', ['legs'], '{n} walking or reverse lunges', 'Count both legs. Back knee kisses the floor.'),
+  trial('legs-split', 'legs', ['legs'], '{n} split squats, back foot on the couch', 'Count both legs. Hold the wall if balance is the problem.', { base: 32, step: 4 }),
+  trial('legs-jump', 'legs', ['legs'], '{n} jump squats, soft landings', 'Sets of 8. If you can hear the landing, slow down.', { base: 30, step: 4 }),
+  trial('legs-bridge', 'legs', ['legs'], '{n} single-leg glute bridges', 'Count both legs. Squeeze for a second at the top.'),
+  trial('legs-wall', 'legs', ['legs'], 'Wall sit for {n} total', 'Thighs level with the floor. Rest whenever, the clock only counts sitting.', { base: 150, step: 15, unit: 'sec' }),
+  trial('core-plank', 'core', ['core'], 'Plank for {n} total', 'Stop each hold before your hips sag.'),
+  trial('core-side', 'core', ['core'], 'Side plank for {n} total', 'Split it evenly, left and right.'),
+  trial('core-hollow', 'core', ['core'], 'Hollow hold for {n} total', 'Lower back glued to the floor. Bend your knees if it lifts.', { base: 90, step: 10 }),
+  trial('core-climb', 'core', ['core'], 'Mountain climbers for {n} total', 'Steady, not frantic. Hands under shoulders.'),
+  trial('core-bear', 'core', ['core', 'push'], 'Bear hold for {n} total', 'Hands and toes, knees an inch off the floor. It looks easy. It is not.'),
+  trial('core-bug', 'core', ['core'], 'Dead bugs for {n} of work', 'Slow opposite arm and leg. Breathe out as they reach.'),
+  trial('db-press', 'db_upper', ['push'], '{n} standing presses with the 15s', 'Glutes tight, no leaning back.', DB),
+  trial('db-floor', 'db_upper', ['push'], '{n} floor presses with the 15s', 'Pause when your elbows touch down.', DB),
+  trial('db-raise', 'db_upper', ['push'], '{n} lateral raises with the 15s', 'Stop at shoulder height. Lower slower than you lift.', { ...DB, base: 27, step: 3 }),
+  trial('db-row', 'db_upper', ['pull'], '{n} bent-over rows with the 15s', 'Hold the top for a second. Three seconds down.', DB),
+  trial('db-curl', 'db_upper', ['pull', 'forearms'], '{n} hammer curls with the 15s', 'Elbows pinned. No hips.', DB),
+  trial('db-fly', 'db_upper', ['pull'], '{n} rear shoulder flies with the 15s', 'Hinge over, open wide, no swinging.', { ...DB, base: 27, step: 3 }),
+  trial('db-goblet', 'db_lower', ['legs'], '{n} goblet squats with a 15', 'Hold it at your chest. Two-second pause at the bottom.', DB),
+  trial('db-rdl', 'db_lower', ['legs'], '{n} Romanian deadlifts with the 15s', 'Push your hips back until your hamstrings complain.', DB),
+  trial('db-lunge', 'db_lower', ['legs'], '{n} reverse lunges holding the 15s', 'Count both legs. Tall chest the whole way.', DB),
+  trial('db-single', 'db_lower', ['legs'], '{n} single-leg deadlifts with a 15', 'Count both legs. Fingertips on a wall is fine.', { ...DB, base: 28, step: 4 }),
+  trial('db-thruster', 'db_lower', ['legs', 'push'], '{n} thrusters with the 15s', 'Squat, stand, press, one motion. Your lungs will notice.', { ...DB, base: 30, step: 3 }),
+  trial('db-calf', 'db_lower', ['legs'], '{n} slow calf raises holding the 15s', 'Off a step, full stretch at the bottom.', DB),
+  trial('src-pull', 'src_pull', ['pull', 'forearms'], '{n} pull-ups at the SRC', 'Total for the visit. Singles and doubles are how this starts.', SRC),
+  trial('src-chin', 'src_pull', ['pull', 'forearms'], '{n} chin-ups at the SRC', 'Palms facing you. Dead stop at the bottom.', SRC),
+  trial('src-negative', 'src_pull', ['pull', 'forearms'], '{n} slow pull-up negatives at the SRC', 'Jump up, take five seconds down.', SRC),
+  trial('src-assist', 'src_pull', ['pull'], '{n} assisted pull-ups at the SRC', 'Least help that still lets you own the lowering.', { ...SRC, base: 18, step: 3 }),
+  trial('src-hang', 'src_pull', ['pull', 'forearms'], 'Dead hang for {n} total at the SRC', 'Shoulders switched on, not up by your ears.', { ...SRC, base: 90, step: 10, unit: 'sec' }),
+  trial('band-row', 'db_upper', ['pull'], '{n} band rows', 'Anchor it at a door hinge. Squeeze for a beat.', { ...BANDS, base: 45, step: 5 }),
+  trial('band-apart', 'db_upper', ['pull'], '{n} band pull-aparts', 'Straight arms, chest height.', { ...BANDS, base: 50, step: 5 }),
+  trial('band-push', 'db_upper', ['push', 'core'], '{n} banded push-ups', 'Band across your back, ends under your palms.', { ...BANDS, base: 24, step: 3 }),
+  trial('mob-hips', 'mobility', ['mobility'], '{n} min of hips and hamstrings', 'Couch stretch, pigeon, slow folds. Phone across the room.', { base: 10 }),
+  trial('mob-spine', 'mobility', ['mobility'], '{n} min undoing the desk', 'Thread the needle, cat-cow, doorway chest stretch.', { base: 10 }),
+  trial('mob-wrist', 'mobility', ['mobility'], '{n} min of wrists, forearms and shoulders', 'For climbers and people who type. You are both.', { base: 8 }),
+  trial('lock-frog', 'focus', ['focus'], 'Eat the Frog: {n} min on {class} before anything easier', 'The one you have been avoiding. Timer on, easy work stays shut.', { base: 40, lock: 'frog' }),
+  trial('lock-phone', 'focus', ['focus'], 'Phone banished: {n} min with it in another room', 'Not face down. Another room.', { base: 50, lock: 'phone' }),
+  trial('lock-clock', 'focus', ['focus'], 'Clock lock: working within {n} min of getting to campus or your desk', 'No lap around the feeds first. Sit, open, start.', { base: 45, lock: 'clock' }),
+  trial('lock-blank', 'focus', ['focus'], 'Blank page: {n} min of problems with the solutions closed', 'Stuck is allowed. Peeking is not.', { base: 45, lock: 'blank' }),
+  trial('lock-recall', 'focus', ['focus'], 'Brain dump: {n} min writing {class} from memory', 'Notes shut. Then check what was missing.', { base: 30, lock: 'recall' }),
+  trial('lock-tabs', 'focus', ['focus'], 'One tab, one task, {n} min', 'Close everything else. Yes, that one too.', { base: 45, lock: 'tabs' })
+];
+const TRIAL_RULES = { redChance: 0.18, red: [1.25, 1.35], shrink: 0.5, painDays: 7, shrunkFuel: 0.5, srcWeight: 3 };
+/* Fine muscles to the five groups the cooldown uses */
+const MUSCLE_GROUP = {
+  Chest: 'push', 'Upper Chest': 'push', Shoulders: 'push', 'Side Shoulders': 'push', Triceps: 'push',
+  Lats: 'pull', 'Upper Back': 'pull', 'Rear Shoulders': 'pull', Biceps: 'pull',
+  Quads: 'legs', Glutes: 'legs', Hamstrings: 'legs', Calves: 'legs', 'Hip Flexors': 'legs', Abs: 'core', 'Side Abs': 'core', Forearms: 'forearms'
+};
+
+/* ---------- Overdrive: one lift per scheduled workout gets hit. 65% technique, 35% volume. ---------- */
+const OVERDRIVE = {
+  smart: 0.65, reps: [0.25, 0.4],
+  mods: {
+    tempo: { name: '3s LOWERING TEMPO', note: 'Every rep takes three full seconds on the way down.' },
+    pause: { name: '2s BOTTOM PAUSE', note: 'Stop dead at the bottom for two seconds. No bounce.' },
+    backoff: { name: '+1 BACK-OFF SET', note: 'One extra set with 10-15% less weight. Clean reps only.' },
+    iso: { name: '30s ISOMETRIC FINISHER', note: 'After the last set, hold the hardest position for 30 seconds.' },
+    reps: { name: 'REP SURGE', note: 'More reps per set. Drop the weight a little if your form goes.' },
+    set: { name: '+1 WORKING SET', note: 'One more full set at your working weight.' }
+  },
+  smartMods: ['tempo', 'pause', 'backoff', 'iso'], volumeMods: ['reps', 'set'], safeGear: /MACHINE|CABLE/
+};
+/* Two minutes, right after the lift. Keyed by muscle group. */
+const RECOVERY = {
+  push: [['Doorway chest stretch', '30 sec each side'], ['Overhead tricep stretch', '30 sec each side']],
+  pull: [['Supported lat stretch, hips back', '60 sec'], ['Wall bicep opener', '30 sec each side']],
+  legs: [['Couch stretch', '30 sec each side'], ['Seated hamstring fold', '30 sec each side']],
+  core: [['Cobra, easy breathing', '60 sec'], ['Child\'s pose', '60 sec']],
+  forearms: [['Palm-up wrist stretch', '30 sec each side'], ['Palm-down wrist stretch', '30 sec each side']],
+  fuel: 'Water now, 20-40 g of protein in the next couple of hours.'
+};
+
+/* Real starting maxes. Settings > Baseline Calibration overrides them. */
+const BASELINE = { push: 12, pull: 3, squat: 30 };
 const ACTIVITIES = {
   run: ['WARMUP / COOLDOWN', 'FULL RUN', 'NIGHT / FUN RUN', 'RUN CLUB'],
   climb: ['SRC', 'GYM', 'OUTDOOR'],
@@ -741,10 +894,15 @@ const FLOORS = [
 ].map(([level, name], i) => ({ level, name, id: i + 1 }));
 const floorAt = level => FLOORS.filter(f => level >= f.level).length;
 const decor = (id, name, cost, slot, category, desc) => ({ id, name, cost, slot, category, desc, icon: 'san_' + id });
+const FEAT_HINT = {
+  overdrives: n => `Clear ${n} Overdrive lifts`, redGates: n => `Beat ${n} Red Gate trials`,
+  curfew: n => `Hold a ${n}-night curfew streak`, bosses: n => n === 1 ? 'Defeat a Floor Boss' : `Defeat ${n} Floor Bosses`, rank: r => `Reach ${r}-Rank`
+};
+const feat = (id, name, slot, category, kind, goal, desc) => ({ ...decor(id, name, 0, slot, category, desc), feat: { kind, goal, hint: FEAT_HINT[kind](goal) } });
 const SHOP = [
   { id: 'tonic', name: 'Health Tonic', icon: 'potion', cost: 100, desc: 'Restores 35 HP.' },
-  { id: 'shield', name: 'Emergency Defer Shield', icon: 'shield', cost: 220, desc: 'One extra Shield. You can hold 4.' },
-  { id: 'ward', name: 'Soul Ward', icon: 'lantern', cost: 300, desc: 'Takes the hit for one missed day. HP and streak stay put.' },
+  { id: 'shield', name: 'Defer Shield', icon: 'shield', cost: 450, desc: 'One relief pass for a trip, a midterm or a weekend with friends. One per two weeks, hold 3.' },
+  { id: 'ward', name: 'Soul Ward', icon: 'lantern', cost: 500, desc: 'Takes the hit for one missed day. HP and streak stay put.' },
   { id: 'tint-cyan', name: 'Cyan Soulfire', icon: 'flame_cyan', cost: 150, tint: 'cyan', desc: 'Flame and camp banner tint.' },
   { id: 'tint-emerald', name: 'Emerald Flame', icon: 'flame_emerald', cost: 200, tint: 'emerald', desc: 'Flame and camp banner tint.' },
   { id: 'tint-ruby', name: 'Blood-Ruby Torch', icon: 'flame_ruby', cost: 250, tint: 'ruby', desc: 'Flame and camp banner tint.' },
@@ -765,12 +923,42 @@ const SHOP = [
   decor('tea', 'Cast-Iron Tea Set', 95, 'props', 'PROPS', 'Tea for two.'),
   decor('bonsai', 'Potted Bonsai', 120, 'props', 'PROPS', 'A sculpted miniature pine.'),
   decor('rack', 'Training Rack', 160, 'props', 'PROPS', 'Dumbbells and chalk.'),
-  decor('scope', 'Brass Telescope', 220, 'props', 'PROPS', 'Watch the stars.')
+  decor('scope', 'Brass Telescope', 220, 'props', 'PROPS', 'Watch the stars.'),
+  // Shadow collection: gold shop
+  decor('circle', 'Summoning Circle', 200, 'ground', 'CAMP', 'Runes that wake up after dark.'),
+  decor('banner', 'Shadow Banner', 250, 'props', 'PROPS', 'Your crest, torn at the edges.'),
+  decor('ember-eyes', 'Ember Eyes', 300, 'eyes', 'AURA', 'Coals that never went out.'),
+  decor('scarf', 'Tattered Shadow Scarf', 400, 'cloak', 'GEAR', 'It moves when there is no wind.'),
+  decor('frost-wisp', 'Frost Wisp', 450, 'pet', 'PETS', 'Cold light that keeps its distance.'),
+  decor('ashstorm', 'Ash Storm Sky', 550, 'sky', 'SKIES', 'Cinders from a gate that burned down.'),
+  decor('brazier', 'Soulfire Brazier', 600, 'props', 'PROPS', 'Burns blue. Gives no warmth.'),
+  decor('spear', 'Runic Spear', 700, 'weapon', 'GEAR', 'The writing gets brighter near trouble.'),
+  decor('obelisk', 'Rune Obelisk', 800, 'props', 'PROPS', 'Older than the tower.'),
+  decor('tendrils', 'Shadow Tendrils', 900, 'aura', 'AURA', 'The dark has started following you.'),
+  decor('bloodmoon', 'Blood Moon Eclipse', 1000, 'sky', 'SKIES', 'A red ring around a black sun.'),
+  decor('frost', 'Frost Monarch Mist', 1200, 'aura', 'AURA', 'The ground freezes where you stand.'),
+  decor('greatsword', 'Obsidian Greatsword', 1500, 'weapon', 'GEAR', 'Too heavy for anyone else.'),
+  decor('wolf', 'Shadow Wolf', 1800, 'pet', 'PETS', 'It picked you.'),
+  // Shadow collection: feats. No price, only the deed.
+  feat('daggers', 'Twin Shadow Daggers', 'weapon', 'GEAR', 'overdrives', 5, 'One for each hand, none for mercy.'),
+  feat('sparks', 'Violet Storm Sparks', 'aura', 'AURA', 'overdrives', 10, 'Static off someone who keeps pushing.'),
+  feat('mantle', "Monarch's Mantle", 'cloak', 'GEAR', 'overdrives', 20, 'Heavy cloth, violet lining.'),
+  feat('crimson', 'Crimson Battle Aura', 'aura', 'AURA', 'redGates', 3, 'What walks out of a Red Gate.'),
+  feat('rift', 'Shadow Gate Rift', 'sky', 'SKIES', 'redGates', 10, 'A door in the sky. It knows you.'),
+  feat('raven', 'Obsidian Raven', 'pet', 'PETS', 'curfew', 7, 'Keeps the night watch so you can sleep.'),
+  feat('violet-eyes', 'Violet Monarch Eyes', 'eyes', 'AURA', 'curfew', 14, 'Rested, and a little terrifying.'),
+  feat('halo', 'Golden Runic Halo', 'aura', 'AURA', 'curfew', 30, 'Thirty quiet nights, written in gold.'),
+  feat('keep', 'Shadow Keep Gate', 'shelter', 'CAMP', 'rank', 'B', 'Black stone and a violet door.'),
+  feat('knight', 'Mini Iron Knight', 'pet', 'PETS', 'rank', 'A', 'Knee high. Fully serious.'),
+  feat('abyss', 'Abyssal Flame Ring', 'aura', 'AURA', 'rank', 'S', 'The fire at the bottom of everything.'),
+  feat('trophy-fang', 'Boss Trophy: Fang', 'props', 'TROPHIES', 'bosses', 1, 'Your first floor boss.'),
+  feat('trophy-skull', 'Boss Trophy: Horned Skull', 'props', 'TROPHIES', 'bosses', 4, 'Four floors cleared.'),
+  feat('trophy-crown', 'Boss Trophy: Broken Crown', 'props', 'TROPHIES', 'bosses', 8, 'Eight floors. They talk about you down there.')
 ];
 const COSMETICS = SHOP.filter(it => it.slot || it.tint);
 for (const it of COSMETICS) if (it.tint) { it.slot = 'flame'; it.category = 'FLAMES'; }
 const SLOTS = [...new Set(COSMETICS.map(it => it.slot))];
 const TILE_ICONS = ['star', 'shoe', 'tent', 'scroll', 'pullbar', 'dumbbell', 'chalk', 'russian', 'phys130b', 'phys135b', 'chem', 'bookIcon', 'gear', 'coin', 'heart', 'potion', 'crown', 'lantern'];
 
-window.QDATA = { XP_CURVE, FUEL, CHEST, OLD_QUEST_TEXT, GUIDES, CUSTOM_GUIDE, guideFor, PRAISE, PRAISE_TIERS, questPraise, activityPraise, pickPraise, QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, WEEKEND, CLASSES, MEETINGS, WINDOWS, PLAN, SESSIONS, EXERCISES, STRETCHES, BASELINE, ACTIVITIES, BINGO, SHOP, COSMETICS, SLOTS, FLOORS, floorAt, TILE_ICONS };
+window.QDATA = { S_GATE, PASSES, SEASON, CURFEW, GYM_DAYS, FAMILIES, TRIALS, TRIAL_RULES, MUSCLE_GROUP, OVERDRIVE, RECOVERY, XP_CURVE, FUEL, CHEST, OLD_QUEST_TEXT, GUIDES, CUSTOM_GUIDE, guideFor, PRAISE, PRAISE_TIERS, questPraise, activityPraise, pickPraise, QUARTER, ENCOUNTERS, TRAINING_BOSS, ROAMING, RANKS, UNLOCKS, STREAK_TIERS, TIERS, REWARD, PENALTY, PHASES, QUESTS, WEEKEND, CLASSES, MEETINGS, WINDOWS, PLAN, SESSIONS, EXERCISES, STRETCHES, BASELINE, ACTIVITIES, BINGO, SHOP, COSMETICS, SLOTS, FLOORS, floorAt, TILE_ICONS };
 })();

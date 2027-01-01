@@ -1,4 +1,5 @@
 // Fuel bar, form guide, level-up chest and clipping checks. Needs Chrome and Playwright, like the other browser tests.
+process.env.TZ = 'America/Los_Angeles'; // dates below and Chrome's clock both use it
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -31,7 +32,7 @@ const clipped = page => page.evaluate(() => {
     if (!['inline', 'contents'].includes(cs.display) && el.scrollWidth > el.clientWidth + 1 && el.clientWidth) bad.push('wide ' + name);
     if (r.left < -1 || r.right > innerWidth + 1) bad.push('off screen ' + name);
     const bevel = /BUTTON|CANVAS/.test(el.tagName) || el.matches('.panel, .well, .alert') ? 3 : 0;
-    const box = el.parentElement.closest('.camp-scroll, #compass, .sheet > .body');
+    const box = el.parentElement.closest('.camp-scroll, .pedestal, #compass, .sheet > .body');
     if (bevel && box && root.contains(box) && getComputedStyle(box).overflowY === 'auto') {
       const b = box.getBoundingClientRect(), edge = cs.boxShadow.replace(/rgba?\([^)]*\)/g, '').includes('-3px 0px') ? bevel : 0;
       if (r.left - edge < b.left - .5 || r.right + edge > b.left + box.clientLeft + box.clientWidth + .5) bad.push('cut ' + name);
@@ -41,7 +42,7 @@ const clipped = page => page.evaluate(() => {
 });
 
 async function check(browser, width, height) {
-  const size = `${width}x${height}`, save = { v: 2, flags: { intro: true, armed: true }, lastDay: '2027-01-06', hero: { level: 4, xp: 20, gold: 5, hp: 70, pendingChests: [3, 4], claimedChests: [2] } };
+  const size = `${width}x${height}`, save = { v: 2, seasonWipeId: 'winter2027_jan4', flags: { intro: true, armed: true }, lastDay: '2027-01-06', hero: { level: 4, xp: 20, gold: 5, hp: 70, pendingChests: [3, 4], claimedChests: [2] } };
   const page = await open(browser, width, height, new Date(2027, 0, 6, 12), save);
   const ok = async where => { const bad = await clipped(page); if (process.env.SOFT) { if (bad.length) console.log(size, where, bad); } else assert.deepEqual(bad, [], `${size} ${where}`); };
   const closed = async () => page.waitForFunction(() => !document.querySelector('#modals').children.length);
@@ -53,7 +54,7 @@ async function check(browser, width, height) {
   assert.match(await page.innerText('#btn-fuel'), /0 \/ 6 FUEL/);
 
   await page.click('#btn-fuel'); await ok('fuel'); await page.shot('fuel');
-  assert.equal(await page.locator('.fuel-rows li').count(), 10);
+  assert.equal(await page.locator('.fuel-rows li').count(), 12);
   await page.mouse.click(3, 3); await closed();
 
   await page.click('#open-chest'); await ok('chest'); await page.click('#chest-go');
@@ -88,7 +89,7 @@ async function check(browser, width, height) {
 }
 
 async function flow(browser) {
-  const save = { v: 2, flags: { intro: true, armed: true }, settings: { reduced: true }, lastDay: '2027-01-09', hero: { level: 3, xp: 0, hp: 80 } };
+  const save = { v: 2, seasonWipeId: 'winter2027_jan4', flags: { intro: true, armed: true }, settings: { reduced: true }, lastDay: '2027-01-09', hero: { level: 3, xp: 0, hp: 80 } };
   const page = await open(browser, 375, 812, new Date(2027, 0, 9, 12), save);
   assert.match(await page.innerText('#btn-fuel'), /QUESTS[\s\S]*MOVE/);
   await page.click('[data-act="weekend-rest"]');
@@ -111,6 +112,10 @@ async function flow(browser) {
   await near.click('#nav-train'); await near.click('#nav-camp');
   assert.match(await near.innerText('#btn-fuel'), /3\.5 \/ 6 FUEL/);
   await near.click('#btn-fuel'); await near.shot('near');
+  assert.match(await near.innerText('#modals'), /STUDY[\s\S]*OPEN[\s\S]*TRIAL[\s\S]*OPEN/);
+  await near.keyboard.press('Escape');
+  await near.evaluate(() => { const E = QuestEngine, t = E.today().quests.find(q => q.trial); E.completeQuest(t.id); });
+  await near.click('#nav-train'); await near.click('#nav-camp'); await near.click('#btn-fuel');
   assert.ok(await near.locator('.lights').count());
   await near.keyboard.press('Escape');
   await near.click('#nav-train');
@@ -125,7 +130,9 @@ async function flow(browser) {
   console.log('weekend rest save, fuel breakdown and custom guide OK');
 }
 
-(async () => {
+module.exports = { chromium, open, clipped };
+
+if (require.main === module) (async () => {
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
     for (const [w, h] of [[375, 812], [960, 720], [1024, 768], [1150, 800], [1280, 720], [1366, 768], [1440, 900]]) await check(browser, w, h);

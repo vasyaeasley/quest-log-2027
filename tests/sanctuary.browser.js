@@ -1,4 +1,5 @@
 // Run with Chrome and Playwright available. No requests leave this browser context.
+process.env.TZ = 'America/Los_Angeles'; // dates below and Chrome's clock both use it
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -16,7 +17,7 @@ async function check(browser, width) {
   });
   await page.clock.setFixedTime(new Date(2027, 0, 4, 10, 15));
   await page.addInitScript(() => localStorage.setItem('quest2027_rpg_v2', JSON.stringify({
-    v: 2, lastDay: '2027-01-04', hero: { level: 5, gold: 5000 }, flags: { intro: true, armed: true }
+    v: 2, seasonWipeId: 'winter2027_jan4', lastDay: '2027-01-04', hero: { level: 5, gold: 5000 }, flags: { intro: true, armed: true }
   })));
   const bounds = async () => assert.deepEqual(await page.evaluate(() =>
     [...document.querySelectorAll('html,#main,.tab:not([hidden]),.camp-scroll,.scene,.scene-head,#compass,.shop,.sheet,.sheet .body,.ranks,.preview-stage')]

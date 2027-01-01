@@ -32,18 +32,28 @@ function gameDay(now = new Date()) {
   const k = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
   return now.getHours() < 4 ? addDays(k, -1) : k;
 }
+/* Stable 0-1 number for a string, so date-seeded picks survive a refresh. */
+function chance(seed) {
+  let h = 2166136261;
+  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  h = Math.imul(h ^ h >>> 15, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909);
+  return ((h ^ h >>> 16) >>> 0) / 4294967296;
+}
+const pickBy = (seed, list) => list[Math.floor(chance(seed) * list.length)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ---------- state ---------- */
 let S = null, memoryOnly = false, emit = () => {}, previousSave = null;
-const mkDay = d => ({ d, quests: [], learn: {}, saved: false, status: '', xp: 0, dmg: 0, cursed: false, cut: 0, chest: false, sprints: 0, workouts: 0, made: false, recap: null,
+const mkDay = d => ({ d, quests: [], learn: {}, saved: false, status: '', xp: 0, dmg: 0, cursed: false, cut: 0, chest: false, sprints: 0, workouts: 0, made: false, recap: null, deep: 0, recovery: {},
   rerolled: false, activities: [], combo: null, stretches: {}, stretchBonus: null, hits: [], linkedRewards: [] });
 const mkTile = t => ({ type: t.type, short: t.short, title: t.title, icon: t.icon, done: false, count: 0, target: t.target || 1, subs: (t.subs || []).map(x => ({ t: x, d: false })), paid: false });
 function fresh(today) {
   return {
-    v: VERSION, created: today, lastDay: today, poolsReady: true, weekendPoolsReady: true,
+    v: VERSION, seasonWipeId: '', created: today, lastDay: today, poolsReady: true, weekendPoolsReady: true,
     syncMeta: { deviceId: uid(), updatedAt: 0, tombstones: {}, receipts: {} },
-    hero: { level: 1, xp: 0, loose: 0, hp: 100, gold: 0, streak: 0, best: 0, saves: 0, free: 2, extra: 0, wards: 0, disc: 0, cursed: false, missRun: 0, soul: null, hollow: null, multBreak: '', life: 0, pendingChests: [], claimedChests: [], chestPaid: {} },
+    hero: { level: 1, xp: 0, loose: 0, hp: 100, gold: 0, streak: 0, best: 0, saves: 0, wards: 0, disc: 0, cursed: false, missRun: 0, soul: null, hollow: null, multBreak: '', life: 0, pendingChests: [], claimedChests: [], chestPaid: {},
+      familyTier: {}, familyWins: {}, cleanNoShrinkStreak: 0, curfewStreak: 0 },
+    passes: [], curfew: {},
     cat: { quest: 0, learn: 0, train: 0, bingo: 0, boss: 0, focus: 0, chest: 0 },
     days: {}, queue: [], templates: D.QUESTS.map(q => ({ ...q, days: q.days.slice() })),
     schedule: { phys130b: [2, 4, 5], phys135b: [1, 3, 4, 5], chem: [2, 3, 4], russian: [1, 2, 3, 4],
@@ -54,6 +64,7 @@ function fresh(today) {
     shop: { owned: [], tint: 'amber', equipped: Object.fromEntries(D.SLOTS.map(slot => [slot, { ids: [] }])) },
     tower: { unlocked: 1, floor: 1 }, timer: null,
     settings: { stakes: 'auto', week: 0, crt: false, reduced: false, muted: false, haptics: true, bedtime: '23:30', ambient: false, compassExpanded: false,
+      gymDays: D.GYM_DAYS.slice(), ownsBands: false, curfewTz: D.CURFEW.tz, maxes: { ...D.BASELINE }, baseline: {},
       weekend: { sat: { ...D.WEEKEND.sat }, sun: { ...D.WEEKEND.sun } } },
     flags: { intro: false, armed: false, quarter: false }
   };
@@ -75,9 +86,16 @@ function normActivity(a) {
     intensity: oneOf(a.intensity, ['Light', 'Moderate', 'Hard'], 'Moderate'), friends: !!a.friends, note: str(a.note, 200),
     tile: int(a.tile, -1, -1, 24), award: normAward(a.award) };
 }
+const GROUPS = ['push', 'pull', 'legs', 'core', 'forearms'];
+function normTrial(t) {
+  if (!t || typeof t !== 'object' || !(Object.hasOwn(D.FAMILIES, t.family) || ['mobility', 'focus'].includes(t.family))) return null;
+  return { t: str(t.t, 40), family: t.family, muscles: arr(t.muscles, 5).map(m => str(m, 12)), tier: int(t.tier, 0, 0, 200), base: int(t.base, 1, 1, 9999), target: int(t.target, 1, 1, 9999),
+    unit: oneOf(t.unit, ['reps', 'sec', 'min'], 'reps'), red: !!t.red };
+}
 const normQuest = q => ({
   id: idOf(q.id), title: str(q.title, 140, 'Quest'), shrink: str(q.shrink, 140), phase: oneOf(q.phase, D.PHASES.map(p => p.id), 'morning'), tier: oneOf(q.tier, ['S', 'M', 'L'], 'M'),
-  core: q.core ? idOf(q.core) : '', done: !!q.done, shrunk: !!q.shrunk, deferred: !!q.deferred, overdue: !!q.overdue, roll: num(q.roll, Math.random(), 0, 1), award: normAward(q.award)
+  core: q.core ? idOf(q.core) : '', done: !!q.done, shrunk: !!q.shrunk, deferred: !!q.deferred, overdue: !!q.overdue, roll: num(q.roll, Math.random(), 0, 1), award: normAward(q.award),
+  ...(normTrial(q.trial) && { trial: normTrial(q.trial) })
 });
 /* Every level from 2 up is either claimed or waiting. Levels reached before chests existed count as claimed. */
 function normalizeChests(H, h, grandfathered) {
@@ -94,14 +112,16 @@ function normalizeChests(H, h, grandfathered) {
     if (paid) H.chestPaid[l] = paid;
   }
 }
-// Reworded built-in quests replace the v1.5 text only where it was never edited.
+// Reworded built-in quests replace earlier text only where it was never edited.
 function freshCopy(t) {
   const old = D.OLD_QUEST_TEXT[t.id], now = old && D.QUESTS.find(q => q.id === t.id);
-  return now ? { ...t, title: t.title === old[0] ? now.title : t.title, shrink: t.shrink === old[1] ? now.shrink : t.shrink } : t;
+  if (!now) return t;
+  return { ...t, title: old.some(o => o[0] === t.title) ? now.title : t.title, shrink: old.some(o => o[1] === t.shrink) ? now.shrink : t.shrink };
 }
 function normalize(raw, today) {
   raw = obj(raw);
   const s = fresh(today), h = obj(raw.hero), H = s.hero;
+  if (raw.seasonWipeId === D.SEASON.id) s.seasonWipeId = D.SEASON.id;
   if (isKey(raw.created)) s.created = raw.created;
   if (isKey(raw.lastDay)) s.lastDay = raw.lastDay;
   H.level = int(h.level, 1, 1, 999);
@@ -112,9 +132,17 @@ function normalize(raw, today) {
   H.xp = Math.min(H.xp, need(H.level) - 1);
   normalizeChests(H, h, preChest ? reachedLevel : 1);
   H.loose = int(h.loose, 0); H.hp = int(h.hp, 100, 0, 100); H.gold = int(h.gold, 0);
-  H.streak = int(h.streak, 0); H.best = Math.max(H.streak, int(h.best, 0)); H.saves = int(h.saves, 0); H.free = int(h.free, 2, 0, 2); H.extra = int(h.extra, 0, 0, 4); H.wards = int(h.wards, 0, 0, 9);
+  H.streak = int(h.streak, 0); H.best = Math.max(H.streak, int(h.best, 0)); H.saves = int(h.saves, 0); H.wards = int(h.wards, 0, 0, 9);
   H.disc = int(h.disc, 0, 0, 2); H.cursed = !!h.cursed; H.missRun = int(h.missRun, 0); H.multBreak = isKey(h.multBreak) ? h.multBreak : ''; H.life = int(h.life, 0);
-  H.free = Math.min(H.free, 4 - H.extra);
+  s.passes = arr(raw.passes, 2000).filter(p => p && ['shrink', 'shield'].includes(p.k) && typeof p.id === 'string').map(p => ({
+    id: str(p.id, 60).replace(/[^\w@-]/g, ''), at: int(p.at, 0, 0, 1e14), k: p.k, n: int(p.n, 0, -2, 2), why: str(p.why, 12), d: isKey(p.d) ? p.d : s.created }));
+  // Saves from before the ledger kept two shield counters. Carry up to three over and pay gold for a fourth.
+  if (!Array.isArray(raw.passes) && typeof h.free === 'number') {
+    const had = int(h.free, 2, 0, 2) + int(h.extra, 0, 0, 4), kept = Math.min(D.PASSES.cap, had);
+    s.passes.push({ id: 'legacy-shield', at: 0, k: 'shield', n: kept - D.PASSES.start, why: 'legacy', d: s.created });
+    H.gold += (had - kept) * D.PASSES.legacyGold;
+  }
+  for (const [d, c] of Object.entries(obj(raw.curfew))) if (isKey(d) && ['hit', 'miss'].includes(c?.r)) s.curfew[d] = { r: c.r, hp: int(c.hp, 0, 0, 100), at: int(c.at, 0, 0, 1e14) };
   if (h.soul && isKey(h.soul.from) && int(h.soul.xp, 0) > 0) H.soul = { xp: int(h.soul.xp, 0), from: h.soul.from };
   if (h.hollow) H.hollow = { trial: int(h.hollow.trial, 0, 0, 1) };
   if (!H.hollow && H.hp === 0) H.hp = 1;
@@ -134,6 +162,9 @@ function normalize(raw, today) {
     for (const [key, check] of Object.entries(obj(r.stretches))) {
       if (/^W([1-9]|10)-[ABCPRLH]-[0-3]$/.test(key)) day.stretches[key] = { done: check?.done === true };
     }
+    for (const [key, c] of Object.entries(obj(r.recovery))) {
+      if (/^W([1-9]|10)-[ABCPRLH]$/.test(key) && ['ready', 'pain'].includes(c?.check)) day.recovery[key] = { check: c.check, g: arr(c.g, 5).filter(g => GROUPS.includes(g)) };
+    }
     const bonus = obj(r.stretchBonus);
     const stretchAward = normAward(bonus.award);
     if (typeof bonus.key === 'string' && /^W([1-9]|10)-[ABCPRLH]$/.test(bonus.key) && stretchAward) {
@@ -144,7 +175,7 @@ function normalize(raw, today) {
     for (const c of D.CLASSES) { const l = obj(obj(r.learn)[c.id]); day.learn[c.id] = { topic: str(l.topic, 160), note: str(l.note, 280), done: !!l.done, living: !!l.living, award: normAward(l.award) }; }
     day.saved = !!r.saved; day.status = oneOf(r.status, ['', 'saved', 'missed', 'rest', 'ward', 'safe'], ''); day.xp = int(r.xp, 0); day.dmg = int(r.dmg, 0);
     ['cursed', 'chest', 'made'].forEach(k => { day[k] = !!r[k]; });
-    ['cut', 'sprints', 'workouts'].forEach(k => { day[k] = int(r[k], 0); });
+    ['cut', 'sprints', 'workouts', 'deep'].forEach(k => { day[k] = int(r[k], 0); });
     if (r.recap) day.recap = { base: int(r.recap.base, 0), mult: num(r.recap.mult, 1, 1, 2), banked: int(r.recap.banked, 0), streak: int(r.recap.streak, 0), quests: int(r.recap.quests, 0), learn: int(r.recap.learn, 0) };
     s.days[d] = day;
   }
@@ -199,6 +230,10 @@ function normalize(raw, today) {
       x.legacy = !!x.done || legacyOrders[id].some(e => arr(obj(v.sets)[e], 12).some(Boolean) ||
         normSets(obj(v.actual)[e]).some(a => a.lb !== null || a.reps !== null) || !!obj(v.swaps)[e]);
     }
+    // The home circuit used to assume a pull-up bar. Keep that slot for cards already in use.
+    if (id === 'H' && (v.bar || arr(obj(v.sets).pull, 12).some(Boolean))) x.bar = true;
+    const od = obj(v.od);
+    if (isKey(od.d) && exerciseOrder(id, x).includes(od.e) && Object.hasOwn(D.OVERDRIVE.mods, od.mod)) x.od = { d: od.d, e: od.e, mod: od.mod, p: num(od.p, 0, 0, 0.4), ok: !!od.ok };
     for (const e of exerciseOrder(id, x)) {
       x.sets[e] = arr(obj(v.sets)[e], 12).map(Boolean);
       x.actual[e] = normSets(obj(v.actual)[e]);
@@ -206,6 +241,8 @@ function normalize(raw, today) {
     }
   }
   s.workoutLog = arr(raw.workoutLog).filter(w => w && isKey(w.d)).map((w, i) => ({ id: idOf(w.id || `w-${w.d}-${str(w.k, 8)}-${i}`), d: w.d, k: str(w.k, 8).replace(/[^\w-]/g, ''), xp: int(w.xp, 0),
+    ...(Array.isArray(w.g) && { g: w.g.filter(g => GROUPS.includes(g)) }),
+    ...(Object.hasOwn(D.OVERDRIVE.mods, obj(w.od).mod) && { od: { name: str(w.od.name, 60), mod: w.od.mod, ok: !!w.od.ok } }),
     lifts: arr(w.lifts, 5).filter(Boolean).map(l => ({ name: str(l.name, 60), sets: normSets(l.sets), pr: !!l.pr })) }));
   s.machineLog = arr(raw.machineLog).filter(m => m && isKey(m.d) && /^[\w@-]{1,40}$/.test(str(m.id, 41)) &&
     str(m.name, 60).trim() && validMachineSet(m.lb, m.reps))
@@ -238,6 +275,11 @@ function normalize(raw, today) {
   const st = obj(raw.settings);
   Object.assign(s.settings, { stakes: oneOf(st.stakes, ['auto', 'safe', 'hard'], 'auto'), week: int(st.week, 0, 0, 11), crt: !!st.crt, reduced: !!st.reduced, muted: !!st.muted, haptics: st.haptics !== false, ambient: !!st.ambient });
   if (validClock(st.bedtime)) s.settings.bedtime = st.bedtime;
+  s.settings.ownsBands = !!st.ownsBands;
+  if (Array.isArray(st.gymDays)) s.settings.gymDays = [...new Set(st.gymDays.filter(n => Number.isInteger(n) && n >= 0 && n < 7))].sort();
+  s.settings.curfewTz = oneOf(st.curfewTz, D.CURFEW.zones.map(z => z[0]), D.CURFEW.tz);
+  for (const k in s.settings.maxes) s.settings.maxes[k] = int(obj(st.maxes)[k], D.BASELINE[k], 0, 999);
+  for (const [k, b] of Object.entries(obj(st.baseline))) if (Object.hasOwn(D.FAMILIES, k) && isKey(b?.d)) s.settings.baseline[k] = { tier: int(b.tier, 0, 0, 60), d: b.d };
   for (const key of Object.keys(D.WEEKEND)) {
     const hours = obj(st.weekend?.[key]), target = s.settings.weekend[key];
     if (validWake(hours.wake)) target.wake = hours.wake;
@@ -245,8 +287,37 @@ function normalize(raw, today) {
   }
   s.settings.compassExpanded = !!st.compassExpanded;
   for (const k in s.flags) s.flags[k] = !!obj(raw.flags)[k];
+  recount(s);
   window.QuestSync.restoreMetadata(s, raw);
   return s;
+}
+
+/* ---------- one-time season wipe ---------- */
+const seasonDue = (s, now = Date.now()) => now >= D.SEASON.at && s.seasonWipeId !== D.SEASON.id;
+/* Hero, history and loot start over. Settings, classes, quest templates and tile text survive.
+   Stamped with the wipe instant, not the clock, so a freshly wiped device never outranks real progress. */
+function seasonReset(old, today = gameDay()) {
+  const s = fresh(today), keep = JSON.parse(JSON.stringify(old));
+  s.seasonWipeId = D.SEASON.id;
+  // Day one counts. Between midnight and 4 AM it is still Jan 3, which is exempt: its save was just erased.
+  s.created = today < D.QUARTER.start ? today : addDays(today, -1);
+  for (const k of ['templates', 'schedule', 'topics', 'living', 'settings']) s[k] = keep[k];
+  Object.assign(s.settings, { week: 0, maxes: { ...D.BASELINE }, baseline: {} });
+  s.bingo.tiles = keep.bingo.tiles.map(t => ({ ...t, done: false, count: 0, paid: false, subs: t.subs.map(x => ({ ...x, d: false })) }));
+  s.flags.intro = keep.flags.intro;
+  const { deviceId, receipts, tombstones } = keep.syncMeta;
+  s.syncMeta = { deviceId, receipts, updatedAt: D.SEASON.at, tombstones: Object.fromEntries(Object.entries(tombstones).filter(([k]) => k.startsWith('templates:'))) };
+  recount(s);
+  return s;
+}
+/* Called on load, after imports, before every sync and on the 30-second clock check. */
+function checkSeason(now = Date.now()) {
+  if (!S || !seasonDue(S, now)) return false;
+  S = seasonReset(S, gameDay(new Date(now)));
+  today(); bossAt();
+  persist();
+  if (!memoryOnly) emit('changed');
+  return true;
 }
 
 function persist() {
@@ -258,6 +329,7 @@ function persist() {
   } catch (e) { memoryOnly = true; emit('memory'); }
 }
 function save() {
+  recount(S);
   if (memoryOnly) return;
   const changed = window.QuestSync.track(S, previousSave);
   persist();
@@ -283,24 +355,24 @@ function load(date) {
       const parsed = JSON.parse(raw);
       S = normalize(parsed, date);
       if (!parsed?.syncMeta) S.syncMeta.updatedAt = Date.now();
-      previousSave = JSON.parse(JSON.stringify(S)); return true;
+      previousSave = JSON.parse(JSON.stringify(S));
+      checkSeason();
+      return true;
     } catch (e) {
       try { localStorage.setItem(KEY + '_corrupt', raw); } catch (e2) { /* storage full: nothing else to do */ }
     }
   }
   S = fresh(date);
+  if (seasonDue(S)) S.seasonWipeId = D.SEASON.id;
   // Generated day-one records are not edits when adopting an existing Gist.
-  today(); bossAt();
+  today(); bossAt(); recount(S);
   previousSave = JSON.parse(JSON.stringify(S));
   return false;
 }
 
 /* ---------- derived values ---------- */
 const oldNeed = level => 100 + (level - 1) * 35;
-function need(level) {
-  const { base, early, earlyLevels, step } = D.XP_CURVE;
-  return base + early * (Math.min(level, earlyLevels) - 1) + step * Math.max(0, level - earlyLevels);
-}
+const need = level => D.XP_CURVE.base + D.XP_CURVE.step * (level - 1);
 /* XP banked to arrive at a level: the exact sum of need(1)..need(level - 1). Sync merges rely on this. */
 function totalXpForLevel(level) {
   let total = 0;
@@ -312,7 +384,85 @@ const multFor = streak => D.STREAK_TIERS.find(t => streak >= t[0])[1];
 const inQuarter = d => d >= D.QUARTER.start && d <= D.QUARTER.end;
 const hardcore = (d = S.lastDay) => S.settings.stakes === 'hard' || (S.settings.stakes === 'auto' && inQuarter(d));
 const isRest = d => !!D.QUARTER.restDays[d];
-const shields = () => S.hero.free + S.hero.extra;
+
+/* ---------- Shrink Tokens and Defer Shields: a ledger, so two devices add up instead of overwriting ---------- */
+function passes(kind, s = S, before = '') {
+  const P = D.PASSES, list = s.passes.filter(p => p.k === kind).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+  const stop = before ? list.findIndex(p => p.id === before) : list.length;
+  return list.slice(0, stop)
+    .reduce((n, p) => Math.max(0, Math.min(P.cap, n + p.n)), P.start);
+}
+const shields = () => passes('shield'), tokens = () => passes('shrink');
+// A daily has a different id on every device, so key it by its template.
+const passId = (kind, q) => `${kind}-${q.core || q.id}-${S.lastDay}`;
+const hasPass = (id, s = S) => s.passes.some(p => p.id === id);
+function spendPass(k, id, why) {
+  if (passes(k) < 1) return false;
+  addPass(k, id, -1, why); return true;
+}
+function addPass(k, id, n, why, d = S.lastDay, at = Date.now()) { S.passes = [...S.passes.filter(p => p.id !== id), { id, at, k, n, why, d }]; }
+function refundPass(id) {
+  const p = S.passes.find(x => x.id === id);
+  if (!p || p.d !== S.lastDay) return false;
+  S.passes = S.passes.filter(x => x !== p); return true;
+}
+
+/* ---------- progress derived from day records, never stored as loose counters ---------- */
+const daysOf = s => Object.keys(s.days).sort().map(d => s.days[d]);
+const familyGroups = { push: ['push'], legs: ['legs'], core: ['core'], db_upper: ['push', 'pull'], db_lower: ['legs'], src_pull: ['pull', 'forearms'] };
+/* Clean full-size wins raise a family. Red Gates pay in XP and feats, never in tiers. Joint pain steps back and pauses it. */
+function familyProgress(s) {
+  const tier = {}, wins = {}, paused = {}, base = s.settings.baseline, used = new Set();
+  for (const f in D.FAMILIES) { tier[f] = 0; wins[f] = 0; }
+  const calibrate = d => { for (const f in base) if (!used.has(f) && base[f].d <= d) { used.add(f); tier[f] = base[f].tier; wins[f] = 0; paused[f] = ''; } };
+  for (const day of daysOf(s)) {
+    calibrate(day.d);
+    for (const q of day.quests) {
+      const f = q.trial?.family;
+      if (!D.FAMILIES[f] || !q.done || q.shrunk || q.deferred || q.trial.red || paused[f] > day.d) continue;
+      if (++wins[f] >= D.FAMILIES[f].wins) { wins[f] = 0; tier[f]++; }
+    }
+    const hurtGroups = Object.values(day.recovery).filter(r => r.check === 'pain').flatMap(r => r.g);
+    if (hurtGroups.length) for (const f in D.FAMILIES) if (familyGroups[f].some(g => hurtGroups.includes(g))) {
+      tier[f] = Math.max(0, tier[f] - 1); wins[f] = 0; paused[f] = addDays(day.d, D.TRIAL_RULES.painDays);
+    }
+  }
+  calibrate('9999-12-31');
+  return { tier, wins };
+}
+/* Saved days in a row without a shrink, since the last token was forged. Rest and safe days are neutral. */
+function cleanStreak(s, through = s.lastDay) {
+  const forged = s.passes.filter(p => p.why === 'forge').reduce((m, p) => p.d > m ? p.d : m, '');
+  const shrunk = new Set(s.passes.filter(p => p.k === 'shrink' && p.n < 0).map(p => p.d));
+  let n = 0;
+  for (const day of daysOf(s)) {
+    if (day.d <= forged || day.d > through) continue;
+    if (shrunk.has(day.d) || ['missed', 'ward'].includes(day.status)) n = 0;
+    else if (day.saved) n++;
+  }
+  return n;
+}
+/* One slip or unlogged night is forgiven. Two in a row end the streak. */
+function curfewRun(s) {
+  const keys = Object.keys(s.curfew).filter(d => d <= s.lastDay).sort(); // ignores dates from a wrong clock
+  if (!keys.length) return { n: 0, best: 0, hits: 0 };
+  let n = 0, best = 0, off = 0, hits = 0;
+  // Last night can still be checked in, so only nights before it count as unlogged.
+  const closed = addDays(s.lastDay, -2), last = keys.at(-1) > closed ? keys.at(-1) : closed;
+  keys.forEach((d, i) => {
+    if (i && (off += diffDays(keys[i - 1], d) - 1) >= 2) n = 0;
+    if (s.curfew[d].r === 'hit') { off = 0; hits++; best = Math.max(best, ++n); }
+    else if (++off >= 2) n = 0;
+  });
+  if (off + diffDays(keys.at(-1), last) >= 2) n = 0;
+  return { n, best, hits };
+}
+function recount(s) {
+  const f = familyProgress(s);
+  s.hero.familyTier = f.tier; s.hero.familyWins = f.wins;
+  s.hero.cleanNoShrinkStreak = cleanStreak(s);
+  s.hero.curfewStreak = curfewRun(s).n;
+}
 /* 0 = before the quarter, 1-10 = weeks, 11 = finals, 12 = off-season */
 function weekOf(d = S.lastDay) {
   if (S.settings.week) return S.settings.week;
@@ -348,10 +498,15 @@ function setWeekend(key, { wake, open, close }) {
   Object.assign(S.settings.weekend[key], { wake, open, close });
   save(); return true;
 }
+const restCostsShield = (d = S.lastDay) => !!S.days[addDays(d, weekendKey(d) === 'sat' ? 1 : -1)]?.weekendRest?.on;
 function toggleWeekendRest() {
   if (!weekendKey(S.lastDay) || isRest(S.lastDay)) return false;
-  const day = today();
-  day.weekendRest = { ...day.weekendRest, on: !day.weekendRest?.on };
+  const day = today(), on = !day.weekendRest?.on, id = 'rest-' + day.d;
+  if (day.saved) return false;
+  // One rest day a weekend is free. Resting both costs a shield.
+  if (!on) refundPass(id);
+  else if (restCostsShield() && !hasPass(id) && !spendPass('shield', id, 'rest')) return false;
+  day.weekendRest = { ...day.weekendRest, on };
   save(); return true;
 }
 function restCheckIn() {
@@ -380,10 +535,10 @@ function weekendRhythm(date, key, time, classes) {
     if (start < end) route.push({ start, end, title, note, action });
   };
   const mobility = 'Rest, Stretching & Easy Mobility';
-  add(240, wake, 'WAKE ANCHOR', sat ? 'Feet on floor + sunlight & water before PC/phone.' :
+  add(240, wake, 'WAKE ANCHOR', sat ? 'Feet on floor, water, no PC or phone for the first 30 min.' :
     'Keep wake close to weekdays so Monday won’t hit like jet lag.');
   const focus = sat ? wake : Math.max(wake, 630), midday = sat ? 780 : 750;
-  add(wake, focus, 'EASE IN', 'Sunlight, water and breakfast. Take your time.');
+  add(wake, focus, 'EASE IN', 'Water and breakfast. Look at the trial before anything with a screen.');
   if (resting) add(focus, midday, 'SLOW MORNING', mobility);
   else if (sat) add(wake, midday, 'MORNING RUN', `Outdoor / Long Run · No gym needed. SRC opens at ${clockLabel(open)}.`, 'run');
   else add(focus, midday, 'MORNING FOCUS', 'Homework overflow & weak-spot review · 45–90 min, phone away.', 'sprint');
@@ -426,7 +581,7 @@ function compass(date = S.lastDay, now = new Date()) {
   const standard = classes.length === defaults.length && classes.every(m => defaults.some(t =>
     t.cid === m.cid && t.start === m.start && t.end === m.end && t.zoom === m.zoom));
   let gap = 0, end = 240;
-  if (!classes.length) route.push({ start: 240, end: 1680, title: rest ? 'MLK REST SHRINE' : 'WIDE OPEN',
+  if (!classes.length) route.push({ start: 240, end: 1680, title: rest ? D.QUARTER.restDays[date] + ' SHRINE' : 'WIDE OPEN',
     note: rest ? 'No classes. Rest or light the fire if you like.' : 'Long run, climb, catch-up study, or rest.' });
   classes.forEach((m, i) => {
     const next = classes[i + 1];
@@ -492,13 +647,195 @@ function today() {
     });
     S.queue = S.queue.filter(q => q.due > d);
   }
+  addTrials(day);
   D.CLASSES.forEach(c => { if (!day.learn[c.id]) day.learn[c.id] = { topic: '', note: '', done: false, living: false, award: null }; });
   return day;
 }
+
+/* ---------- muscle groups, trials and the 48-hour cooldown ---------- */
+const gymDay = (d = S.lastDay) => S.settings.gymDays.includes(dow(d)) && !isRest(d);
+const MOVES = new Map(Object.values(D.EXERCISES).flatMap(e => [e, ...e.swaps]).map(m => [m.name, m.muscles]));
+const groupOf = (name, e) => D.MUSCLE_GROUP[(MOVES.get(name) || D.EXERCISES[e]?.muscles || [])[0]];
+const sessionGroups = s => [...new Set(split(s).order.filter(e => e !== split(s).optional).map(e => groupOf(D.EXERCISES[e].name, e)))];
+const activityGroups = a => a.type === 'Core & Stretch' ? ['core'] : a.kind === 'climb' ? ['pull', 'forearms'] : activityGroup(a) === 'warmup' ? [] : ['legs'];
+function trainedGroups(d) {
+  const day = S.days[d], out = new Set();
+  for (const w of S.workoutLog) if (w.d === d) (w.g || w.lifts.map(l => groupOf(l.name))).forEach(g => g && out.add(g));
+  for (const a of day?.activities || []) activityGroups(a).forEach(g => out.add(g));
+  for (const q of day?.quests || []) if (q.trial && q.done) out.add(q.trial.muscles[0]);
+  return out;
+}
+/* Groups flagged with joint pain in the last week */
+function painGroups(d = S.lastDay) {
+  const from = addDays(d, 1 - D.TRIAL_RULES.painDays), out = new Set();
+  for (const day of Object.values(S.days)) if (day.d >= from && day.d <= d) {
+    for (const r of Object.values(day.recovery)) if (r.check === 'pain') r.g.forEach(g => out.add(g));
+  }
+  return out;
+}
+const isPhysical = q => !!q.trial && q.trial.family !== 'focus';
+const amount = (n, unit) => unit === 'sec' ? n < 60 ? `${n}s` : `${Math.floor(n / 60)}:${pad(n % 60)}` : n;
+/* A clean number between 1.25x and 1.35x, multiples of five when one fits */
+function redTarget(base) {
+  const [lo, hi] = D.TRIAL_RULES.red, all = [];
+  for (let n = Math.ceil(base * lo); n <= base * hi; n++) all.push(n);
+  const fives = all.filter(n => n % 5 === 0), near = (a, b) => Math.abs(a - base * 1.3) - Math.abs(b - base * 1.3);
+  return (fives.length ? fives : all).sort(near)[0] || Math.ceil(base * lo);
+}
+const avoidedClass = d => {
+  const last = c => Object.values(S.days).filter(x => x.d < d && x.learn[c.id]?.done).reduce((m, x) => x.d > m ? x.d : m, '');
+  return D.CLASSES.slice().sort((a, b) => last(a).localeCompare(last(b)))[0];
+};
+function buildTrial(t, d, i, red) {
+  const tier = S.hero.familyTier[t.family] || 0, base = t.baseTarget + t.stepPerTier * tier, target = red ? redTarget(base) : base;
+  const label = S.schedule.labels[avoidedClass(d).id], small = Math.ceil(base * D.TRIAL_RULES.shrink);
+  const write = n => t.title.replace('{n}', amount(n, t.unit)).replace('{class}', label);
+  // A clock lock gets easier with more time, everything else with less.
+  const shrink = t.lock === 'clock' ? write(base * 2) : write(small);
+  return normQuest({ id: `trial-${d}-${i}`, title: write(target), shrink, phase: t.lock || t.equipment.includes('src') ? 'campus' : 'living', tier: 'M', roll: 1,
+    trial: { t: t.id, family: t.family, muscles: t.muscles, tier, base, target, unit: t.unit, red } });
+}
+const equipped = (t, d) => t.equipment.every(x => x === 'src' ? gymDay(d) : x === 'bands' ? S.settings.ownsBands : true);
+function rollTrial(d) {
+  const yesterday = addDays(d, -1), last = S.days[yesterday]?.quests.filter(q => q.trial).map(q => q.trial.t) || [];
+  const resting = new Set([...trainedGroups(yesterday), ...trainedGroups(d), ...(gymDay(d) ? sessionGroups(S.nextGym) : []), ...painGroups(d)]);
+  const pool = D.TRIALS.filter(t => t.family !== 'focus' && equipped(t, d) && !last.includes(t.id));
+  const open = pool.filter(t => t.family !== 'mobility' && !resting.has(t.muscles[0]));
+  const families = [...new Set(open.map(t => t.family))].flatMap(f => Array(f === 'src_pull' ? D.TRIAL_RULES.srcWeight : 1).fill(f));
+  const family = families.length ? pickBy(d + ':family', families) : 'mobility';
+  const t = pickBy(d + ':trial', (families.length ? open : pool).filter(x => x.family === family));
+  return { t, red: t.isRedGateEligible && !S.hero.cursed && chance(d + ':red') < D.TRIAL_RULES.redChance };
+}
+/* One physical trial a day, plus an optional focus lock on weekdays. Ids come from the date so devices agree. */
+function addTrials(day) {
+  if (day.saved || isRest(day.d) || day.d !== S.lastDay) return;
+  const has = i => day.quests.some(q => q.id === `trial-${day.d}-${i}`);
+  if (!has(0)) { const { t, red } = rollTrial(day.d); day.quests.push(buildTrial(t, day.d, 0, red)); }
+  if (!weekendKey(day.d) && !has(1)) {
+    const last = S.days[addDays(day.d, -1)]?.quests.find(q => q.trial?.family === 'focus')?.trial.t;
+    day.quests.push(buildTrial(pickBy(day.d + ':lock', D.TRIALS.filter(t => t.family === 'focus' && t.id !== last)), day.d, 1, false));
+  }
+}
+function calibrate(family, tier) {
+  if (!Object.hasOwn(D.FAMILIES, family) || !Number.isInteger(tier) || tier < 0 || tier > 60) return false;
+  S.settings.baseline[family] = { tier, d: S.lastDay };
+  recount(S);
+  const day = today(), i = day.quests.findIndex(q => q.trial?.family === family && !q.done && !q.shrunk && !q.deferred);
+  if (i >= 0) { const q = day.quests[i]; day.quests[i] = buildTrial(D.TRIALS.find(t => t.id === q.trial.t) || D.TRIALS[0], day.d, 0, q.trial.red); }
+  save(); return true;
+}
+function setMax(k, n) {
+  if (!Object.hasOwn(D.BASELINE, k) || !Number.isInteger(n) || n < 0 || n > 999) return false;
+  S.settings.maxes[k] = n; save(); return true;
+}
+/* Three sets of your max is about what a day should ask for (1.5x for squats). */
+function suggestTiers() {
+  const m = S.settings.maxes, at = (f, total) => Math.max(0, Math.floor((total - D.FAMILIES[f].base) / D.FAMILIES[f].step));
+  return { push: at('push', m.push * 3), legs: at('legs', m.squat * 1.5), src_pull: at('src_pull', m.pull * 3) };
+}
+function setGymDays(days) { S.settings.gymDays = [...new Set(days)].filter(n => n >= 0 && n < 7).sort(); save(); }
+/* A relief pass for today's scheduled workout */
+const liftWaived = (d = S.lastDay) => hasPass('lift-' + d);
+function waiveWorkout() {
+  const day = today();
+  if (day.saved || !gymDay()) return false;
+  if (liftWaived()) { refundPass('lift-' + day.d); save(); return true; }
+  if (fuelFor(day).weekendMove) return false;
+  if (!spendPass('shield', 'lift-' + day.d, 'workout')) return false;
+  save(); return true;
+}
+/* Training unlocks the games. Studying never does. */
+function gaming(day = today()) {
+  const f = fuelFor(day), gym = gymDay(day.d);
+  const free = isRest(day.d) || !!day.weekendRest?.on || liftWaived(day.d);
+  const open = free || f.weekendMove || !gym && (f.move || day.quests.some(q => isPhysical(q) && (q.done || q.deferred)));
+  return { open, free, gym, label: open ? 'GAMING UNLOCKED' : `GAMING LOCKED — Log ${gym ? 'Workout' : 'Trial'}` };
+}
+
+/* ---------- curfew ---------- */
+function zoned(now, tz) {
+  const d = new Date(now);
+  if (tz === 'device') return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, min: d.getHours() * 60 + d.getMinutes() };
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(d).map(x => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute };
+}
+const curfewAt = night => {
+  const late = D.CURFEW.lateNights.includes(dow(night)), hours = late ? D.CURFEW.late : D.CURFEW.week;
+  return { late, warn: 1440 + hours.warn, limit: 1440 + hours.limit };
+};
+/* m counts minutes from the start of the evening's own date, so 12:30 AM is 1470. */
+function curfew(now = Date.now()) {
+  const C = D.CURFEW, z = zoned(now, S.settings.curfewTz), after = z.min < C.rollover;
+  const night = after ? addDays(z.date, -1) : z.date, m = z.min + (after ? 1440 : 0);
+  const { late, warn, limit } = curfewAt(night);
+  const phase = m >= limit ? 'late' : m >= warn ? 'warn' : m >= C.opens ? 'open' : 'day';
+  const last = addDays(night, -1), ask = phase === 'day' && m < C.checkInUntil && !S.curfew[last] && last >= S.created;
+  return { night, m, late, warn, limit, phase, entry: S.curfew[night] || null, last, ask, left: limit - m };
+}
+/* Tonight closes as a hit until lights-out and a miss after. Last night can be checked in until early afternoon. */
+function logCurfew(r, now = Date.now()) {
+  const c = curfew(now);
+  let key = '';
+  if (r === 'hit') key = ['open', 'warn'].includes(c.phase) && !c.entry ? c.night : c.ask ? c.last : '';
+  if (r === 'miss') key = c.phase === 'late' && c.entry?.r !== 'miss' ? c.night : c.ask ? c.last : '';
+  if (!key) return null;
+  const h = S.hero, before = h.curfewStreak, again = S.curfew[addDays(key, -1)]?.r === 'miss', out = { r, night: key, hp: 0, again };
+  if (r === 'miss' && hardcore() && !h.hollow) {
+    out.hp = Math.min(h.hp - 1, again ? D.CURFEW.missAgain : D.CURFEW.miss); // honesty never costs the last point
+    h.hp -= out.hp;
+  }
+  S.curfew[key] = { r, hp: out.hp, at: now };
+  recount(S);
+  out.streak = h.curfewStreak; out.dropped = before > 0 && !h.curfewStreak;
+  grantFeats(); save(); return out;
+}
+const rested = (d = S.lastDay) => S.curfew[addDays(d, -1)]?.r === 'hit';
+
+/* ---------- feats and S-Rank ---------- */
+const floorBoss = t => /^(W\d+|FINALS)$/.test(t.id);
+/* Only things that can no longer be undone count toward a permanent unlock. */
+function feats() {
+  const settled = (award, d) => award?.banked || d < S.lastDay;
+  return {
+    overdrives: new Set(S.workoutLog.filter(w => w.od?.ok).map(w => w.d)).size,
+    redGates: daysOf(S).reduce((n, day) => n + day.quests.filter(q => q.trial?.red && q.done && !q.shrunk && settled(q.award, day.d)).length, 0),
+    curfew: curfewRun(S).best,
+    bosses: S.trophies.filter(t => floorBoss(t) && settled(S.bosses[t.id]?.bounty, t.day)).length
+  };
+}
+function sProgress() {
+  const G = D.S_GATE, f = feats(), from = S.created > D.QUARTER.start ? S.created : D.QUARTER.start;
+  const nights = Math.max(0, diffDays(from, S.lastDay)), hits = Object.keys(S.curfew).filter(d => d >= from && S.curfew[d].r === 'hit').length;
+  const slips = new Set(daysOf(S).filter(d => inQuarter(d.d) && ['missed', 'ward'].includes(d.status)).map(d => d.d));
+  for (const p of S.passes) if (p.k === 'shield' && ['defer', 'workout', 'rest'].includes(p.why)) slips.add(p.d);
+  const level = D.RANKS[0][0], rate = nights ? Math.min(1, hits / nights) : 0;
+  return [
+    { id: 'xp', label: 'Total XP', have: totalXpForLevel(S.hero.level) + S.hero.xp, need: totalXpForLevel(level), ok: S.hero.level >= level },
+    { id: 'bosses', label: 'Floor bosses cleared', have: f.bosses, need: G.bosses, ok: f.bosses >= G.bosses },
+    { id: 'overdrives', label: 'Overdrive lifts cleared', have: f.overdrives, need: G.overdrives, ok: f.overdrives >= G.overdrives },
+    { id: 'curfew', label: 'Curfews hit', have: hits, need: G.curfewHits, ok: hits >= G.curfewHits },
+    { id: 'rate', label: 'Curfew rate', have: Math.round(rate * 100), need: G.curfewRate * 100, unit: '%', ok: rate >= G.curfewRate },
+    { id: 'slips', label: 'Missed or deferred days', have: slips.size, need: G.slips, max: true, ok: slips.size <= G.slips }
+  ];
+}
+/* The level that decides the rank. Short of the S gate you stay A no matter how much XP you have. */
+const rankLevel = (level = S.hero.level) => level >= D.RANKS[0][0] && !sProgress().slice(1).every(x => x.ok) ? D.RANKS[0][0] - 1 : level;
+let newFeats = [];
+function featMet({ kind, goal }, f = feats()) {
+  if (kind !== 'rank') return f[kind] >= goal;
+  return rankLevel() >= D.RANKS.find(r => r[1].startsWith(goal + '-'))[0];
+}
+function grantFeats() {
+  const f = feats();
+  for (const it of D.COSMETICS) if (it.feat && !S.shop.owned.includes(it.id) && featMet(it.feat, f)) { S.shop.owned.push(it.id); newFeats.push(it); }
+}
+const takeFeats = () => newFeats.splice(0);
+
 const counts = (day = today()) => ({
   learn: Object.values(day.learn).filter(l => l.done).length,
-  quests: day.quests.filter(q => q.done && !q.shrunk).length,
-  shrunk: day.quests.filter(q => q.done && q.shrunk).length,
+  quests: day.quests.filter(q => q.done && !q.shrunk && !q.trial).length,
+  shrunk: day.quests.filter(q => q.done && q.shrunk && !q.trial).length,
+  trials: day.quests.filter(q => q.done && q.trial).length,
   workouts: day.workouts,
   active: day.activities.some(a => a.kind !== 'sport' || a.minutes >= 20 || a.type === 'Core & Stretch' && a.minutes >= 15)
 });
@@ -507,12 +844,13 @@ function fuelFor(day = today()) {
   const F = D.FUEL, cap = (n, each, max) => Math.min(max, n * each);
   const learned = Object.values(day.learn).filter(l => l.done), acts = day.activities;
   const isCore = a => a.type === 'Core & Stretch', has = (kind, test = () => true) => acts.some(a => a.kind === kind && test(a));
-  const finished = day.quests.filter(q => q.done);
+  const finished = day.quests.filter(q => q.done && !isPhysical(q)), physical = day.quests.filter(isPhysical);
   const parts = {
     quests: finished.reduce((n, q) => n + (q.shrunk ? F.shrunk : F.quest[q.tier]), 0),
     learn: learned.length * F.learn,
     living: cap(learned.filter(l => l.living).length, F.living, F.livingCap),
-    workout: day.workouts ? F.workout : 0,
+    trial: physical.reduce((n, q) => n + (q.deferred ? F.trial : !q.done ? 0 : q.shrunk ? D.TRIAL_RULES.shrunkFuel : F.trial), 0),
+    workout: day.workouts || liftWaived(day.d) ? F.workout : 0,
     run: has('run', a => activityGroup(a) !== 'warmup') ? F.run : 0,
     climb: has('climb') ? F.climb : 0,
     sport: has('sport', a => !isCore(a) && a.minutes >= F.sportMinutes) ? F.sport : 0,
@@ -521,14 +859,16 @@ function fuelFor(day = today()) {
     warmup: cap(acts.filter(a => activityGroup(a) === 'warmup').length, F.warmup, F.warmupCap)
   };
   return { parts, total: Object.values(parts).reduce((a, b) => a + b, 0), learn: learned.length > 0,
+    study: !!(learned.length || day.deep || day.quests.some(q => q.done && q.trial?.family === 'focus')),
+    trial: physical.every(q => q.done || q.deferred),
     move: !!(parts.workout || parts.run || parts.climb || parts.sport),
     weekendMove: !!(parts.workout || parts.run || parts.climb || D.FUEL.weekend.sportCounts && parts.sport),
     recovery: !!(day.weekendRest?.checkIn || acts.length || day.workouts || Object.values(day.stretches).some(x => x.done)) };
 }
 function gate(day = today()) {
-  const c = counts(day), fuel = fuelFor(day), F = D.FUEL, quests = c.quests + c.shrunk, anchor = fuel.learn || fuel.move;
-  const cursed = S.hero.cursed && !day.saved;
-  const out = { ok: false, msg: '', mode: 'weekday', cursed, quests, needQuests: 0, anchor, fuel, target: F.target };
+  const c = counts(day), fuel = fuelFor(day), F = D.FUEL, quests = c.quests + c.shrunk, gym = gymDay(day.d);
+  const cursed = S.hero.cursed && !day.saved, weekend = weekendKey(day.d), resting = weekend && day.weekendRest?.on;
+  const out = { ok: false, msg: '', mode: 'weekday', cursed, quests, needQuests: 0, reqs: [], fuel, target: F.target };
   if (isRest(day.d)) {
     const work = c.learn || c.workouts || c.active;
     out.mode = 'holiday';
@@ -536,28 +876,26 @@ function gate(day = today()) {
     if (!out.ok) out.msg = cursed ? 'Learn or move, plus 2 quests. Small versions count.' : 'Optional today. 2 quests, a class or any movement lights it.';
     return out;
   }
-  const weekend = weekendKey(day.d), resting = weekend && day.weekendRest?.on;
+  const req = (id, ok, tag, what) => out.reqs.push({ id, ok: !!ok, tag, what });
+  if (resting) req('move', fuel.recovery, 'RECOVERY', 'a stretch or a rest check-in');
+  else {
+    if (weekend || gym) req('move', fuel.weekendMove, weekend && !gym ? 'MOVE' : 'WORKOUT', gym ? 'the scheduled workout (a run or climb covers it)' : 'a run, climb or workout');
+    if (!weekend) req('study', fuel.study, 'STUDY', `a class, a focus lock or a ${F.deepMinutes}-min sprint`);
+    req('trial', fuel.trial, 'TRIAL', "today's trial");
+  }
+  const missing = out.reqs.filter(x => !x.ok).map(x => x.what);
   if (weekend && (resting || !cursed)) {
     const total = day.quests.filter(q => q.core).length + day.cut;
     out.mode = resting ? 'rest' : 'weekend';
     out.needQuests = Math.min(F.weekend.quests, Math.ceil(total * F.weekend.share));
-    out.moved = resting ? fuel.recovery : fuel.weekendMove;
-    const left = Math.max(0, out.needQuests - quests), q = `${left} more quest${left === 1 ? '' : 's'}`;
-    out.ok = !left && out.moved;
-    const what = resting ? 'a stretch or a rest check-in' : 'a run, climb or workout';
-    if (!out.ok) out.msg = !left ? `Just ${what} left.` : out.moved ? `${q} and it lights.` : `${q}, plus ${what}.`;
   } else {
     if (cursed) { out.mode = 'cursed'; out.needQuests = F.cursedQuests; }
-    const left = F.target - fuel.total, short = Math.max(0, out.needQuests - quests);
-    out.ok = left <= 0 && anchor && !short;
-    if (!out.ok) {
-      const need = [];
-      if (!anchor) need.push('one class or real movement');
-      if (left > 0) need.push(`${left} more fuel`);
-      if (short) need.push(`${short} more quest${short === 1 ? '' : 's'}`);
-      out.msg = `Needs ${need.join(' + ')}.`;
-    }
+    if (fuel.total < F.target) missing.push(`${F.target - fuel.total} more fuel`);
   }
+  const short = Math.max(0, out.needQuests - quests);
+  if (short) missing.push(`${short} more quest${short === 1 ? '' : 's'}`);
+  out.ok = !missing.length;
+  if (!out.ok) out.msg = `Needs ${missing.join(' + ')}.`;
   if (day.saved) { out.ok = true; out.msg = ''; }
   return out;
 }
@@ -568,7 +906,7 @@ function fullClear(day = today()) {
 
 /* ---------- XP, gold, HP ---------- */
 function gainXP(base, cat) {
-  const x = Math.round(base * (S.hero.cursed ? PEN.curse : 1));
+  const x = Math.round(base * (S.hero.cursed ? PEN.curse : 1) * (rested() ? D.CURFEW.aura : 1));
   S.hero.loose += x; S.hero.life += x; S.cat[cat] += x; today().xp += x;
   return x;
 }
@@ -589,16 +927,18 @@ function bank(x) {
   return ups;
 }
 const chestGold = level => D.CHEST.gold + D.CHEST.perLevel * level;
-const chestBonus = level => ({ extra: level % D.CHEST.shieldEvery === 0, wards: level % D.CHEST.wardEvery === 0 });
+const chestBonus = level => ({ shield: level % D.CHEST.shieldEvery === 0, wards: level % D.CHEST.wardEvery === 0 });
 function claimChest(level = Math.min(...S.hero.pendingChests)) {
   const h = S.hero, C = D.CHEST;
   if (!h.pendingChests.includes(level) || h.claimedChests.includes(level)) return null;
-  const bonus = chestBonus(level), out = { level, base: chestGold(level), gold: chestGold(level), hp: heal(C.hp), extra: 0, wards: 0, overflow: [] };
-  for (const [key, max] of [['extra', C.maxExtra], ['wards', C.maxWards]]) {
-    if (!bonus[key]) continue;
-    if (h[key] < max) { h[key]++; out[key] = 1; }
-    else { out.gold += C.overflow[key]; out.overflow.push(key); }
+  const bonus = chestBonus(level), out = { level, base: chestGold(level), gold: chestGold(level), hp: heal(C.hp), shield: 0, wards: 0, overflow: [] };
+  const over = key => { out.gold += C.overflow[key]; out.overflow.push(key); };
+  if (bonus.shield) {
+    const room = shields() < D.PASSES.cap;
+    addPass('shield', 'chest-' + level, room ? 1 : 0, 'chest');
+    if (room) out.shield = 1; else over('shield');
   }
+  if (bonus.wards) { if (h.wards < C.maxWards) { h.wards++; out.wards = 1; } else over('wards'); }
   h.gold += out.gold;
   h.pendingChests = h.pendingChests.filter(l => l !== level);
   h.claimedChests = [...h.claimedChests, level].sort((a, b) => a - b);
@@ -667,6 +1007,12 @@ const done = () => save();
 const findQ = id => today().quests.find(q => q.id === id);
 function completeQuest(id) {
   const q = findQ(id); if (!q || q.done || q.deferred) return null;
+  if (q.trial) {
+    const red = q.trial.red && !q.shrunk, t = q.trial.family === 'focus' ? R.lock : red ? R.redGate : R.trial, k = q.shrunk ? 0.5 : 1;
+    const r = award({ xp: t.xp * k, dmg: Math.round(t.dmg * k), gold: Math.ceil(t.gold * k), cat: t === R.lock ? 'focus' : 'quest', label: q.title });
+    q.done = true; q.award = r.a; done();
+    return { ...r, red };
+  }
   const t = D.TIERS[q.tier], half = q.shrunk || q.overdue ? 0.5 : 1;
   const crit = !q.shrunk && !q.overdue && q.roll < 0.15;
   const r = award({ xp: t.xp * half, dmg: Math.round(t.dmg * (q.shrunk ? 0.5 : 1)), gold: q.shrunk ? Math.ceil(t.gold / 2) : t.gold, cat: 'quest', label: q.title, crit, roll: (q.roll * 7.3) % 1 });
@@ -676,15 +1022,21 @@ function completeQuest(id) {
 function undoQuest(id) {
   const q = findQ(id); if (!q || !q.done) return false;
   if (!q.award || q.award.banked) return false;
-  revoke(q.award, 'quest'); q.done = false; q.award = null; done(); return true;
+  revoke(q.award, q.trial?.family === 'focus' ? 'focus' : 'quest'); q.done = false; q.award = null; done(); return true;
 }
-function shrinkQuest(id) { const q = findQ(id); if (!q || q.done || q.deferred) return null; q.shrunk = !q.shrunk; done(); return q; }
+/* Every shrink costs a token. Changing your mind the same day gives it back. */
+function shrinkQuest(id) {
+  const q = findQ(id); if (!q || q.done || q.deferred) return null;
+  const key = passId('sh', q);
+  if (q.shrunk) refundPass(key);
+  else if (!hasPass(key) && !spendPass('shrink', key, 'shrink')) return { fail: true };
+  q.shrunk = !q.shrunk; done(); return q;
+}
 function deferQuest(id) {
   const q = findQ(id); if (!q || q.done || q.deferred) return null;
-  const h = S.hero, tomorrow = addDays(S.lastDay, 1), out = { broke: false, hp: 0, xp: 0, hollow: false, safe: !hardcore() };
-  if (h.free > 0) h.free--;
-  else if (h.extra > 0) h.extra--;
-  else {
+  const h = S.hero, tomorrow = addDays(S.lastDay, 1), out = { broke: false, hp: 0, xp: 0, hollow: false, safe: !hardcore(), trial: isPhysical(q) };
+  if (!spendPass('shield', passId('df', q), 'defer')) {
+    if (q.trial) return { fail: true };
     out.broke = true;
     if (hardcore()) {
       out.xp = drainXP(PEN.shieldXp); h.multBreak = tomorrow;
@@ -692,11 +1044,11 @@ function deferQuest(id) {
     }
   }
   q.deferred = true;
-  S.queue.push({ ...normQuest(q), deferred: false, due: tomorrow });
+  if (!q.trial) S.queue.push({ ...normQuest(q), deferred: false, due: tomorrow });
   done(); return out;
 }
 function deleteQuest(id, forever) {
-  const day = today(), q = findQ(id); if (!q) return;
+  const day = today(), q = findQ(id); if (!q || q.trial) return;
   if (q.core) { day.cut++; if (forever) S.templates = S.templates.filter(t => t.id !== q.core); }
   day.quests = day.quests.filter(x => x !== q); done();
 }
@@ -744,23 +1096,65 @@ const legacyOrders = {
   L: ['squat', 'rdl', 'legs', 'calf', 'core']
 };
 const split = s => D.SESSIONS.find(x => x.id === s) || D.SESSIONS[3]; // A/B/C saves used the home circuit.
-const exerciseOrder = (s, x) => x.legacy ? legacyOrders[s] : split(s).order;
-const targets = (w, e, x) => {
+const exerciseOrder = (s, x) => x.legacy ? legacyOrders[s] : x.bar ? ['push', 'pull', 'ohp', 'plank'] : split(s).order;
+const baseTargets = (w, e, x) => {
   const plan = D.PLAN[w - 1];
   if (e === 'drop' && (!x?.swaps.drop || x.swaps.drop === D.EXERCISES.drop.name)) return ['All out'];
   if (plan[e]) return e === 'plank' ? [plan.plank] : plan[e];
   const target = x?.legacy && e === 'row' ? '8-10' : x?.legacy && e === 'core' ? 'controlled reps' : D.EXERCISES[e].target;
   return Array(x?.legacy ? 3 : 2).fill(target);
 };
+/* Never more than 40% over plan, never less than one more rep. */
+const surge = (n, p) => Math.min(Math.floor(n * (1 + D.OVERDRIVE.reps[1])), Math.max(n + 1, Math.round(n * (1 + p))));
+const surgeable = v => typeof v === 'number' ? surge(v, 0.25) > v : /^\d+-\d+$/.test(v);
+const targets = (w, e, x) => {
+  const list = baseTargets(w, e, x), od = x?.od;
+  if (od?.e !== e) return list;
+  if (od.mod === 'backoff' || od.mod === 'set') return [...list, list.at(-1)];
+  return od.mod !== 'reps' ? list : list.map(v => typeof v === 'number' ? surge(v, od.p) : v.replace(/\d+/g, n => surge(+n, od.p)));
+};
+/* Date-seeded, so closing the app does not change which lift got hit. */
+function rollOverdrive(w, s, x, d = S.lastDay) {
+  if (!gymDay(d) || S.workoutLog.some(l => l.d === d && l.od)) return null;
+  const O = D.OVERDRIVE, seed = `${d}:${s}:`, hurtGroups = painGroups(d);
+  const group = e => groupOf(x.swaps[e] || D.EXERCISES[e].name, e);
+  const lifts = exerciseOrder(s, x).filter(e => e !== split(s).optional && !hurtGroups.has(group(e)));
+  if (!lifts.length) return null;
+  // Yesterday's muscles and today's trial only ever get a technique change, not more volume.
+  const busy = new Set([...trainedGroups(addDays(d, -1)), ...(S.days[d]?.quests || []).filter(isPhysical).map(q => q.trial.muscles[0])]);
+  const fresh = lifts.filter(e => !busy.has(group(e)));
+  const pool = fresh.length ? fresh : lifts, volume = fresh.length && chance(seed + 'kind') >= O.smart;
+  const weighted = volume ? pool.flatMap(e => Array(O.safeGear.test(D.EXERCISES[e].gear) ? 3 : 1).fill(e)) : pool;
+  const e = pickBy(seed + 'lift', weighted);
+  let mod = pickBy(seed + 'mod', volume ? O.volumeMods : fresh.length ? O.smartMods : O.smartMods.filter(m => m !== 'backoff'));
+  if (mod === 'reps' && !baseTargets(w, e, x).every(surgeable)) mod = 'set';
+  return { d, e, mod, p: O.reps[0] + chance(seed + 'size') * (O.reps[1] - O.reps[0]), ok: false };
+}
 function session(w, s) {
   const k = sessKey(w, s);
   const cur = S.sessions[k] || (S.sessions[k] = { sets: {}, actual: {}, swaps: {}, done: '', times: 0 });
+  if (!cur.done && (cur.od?.d !== S.lastDay || S.workoutLog.some(l => l.d === S.lastDay && l.od))) {
+    const od = rollOverdrive(w, s, cur);
+    if (od) cur.od = od; else delete cur.od;
+  }
   for (const e of exerciseOrder(s, cur)) {
-    const n = targets(w, e, cur).length;
-    if (!cur.sets[e] || cur.sets[e].length !== n) cur.sets[e] = Array(n).fill(false);
-    if (!cur.actual[e] || cur.actual[e].length !== n) cur.actual[e] = Array.from({ length: n }, () => ({ lb: null, reps: null }));
+    const n = targets(w, e, cur).length, sets = cur.sets[e] || [], actual = cur.actual[e] || [];
+    if (!cur.sets[e] || sets.length !== n) cur.sets[e] = Array.from({ length: n }, (_, i) => !!sets[i]);
+    if (!cur.actual[e] || actual.length !== n) cur.actual[e] = Array.from({ length: n }, (_, i) => actual[i] || { lb: null, reps: null });
   }
   return cur;
+}
+function toggleOverdrive(w, s) {
+  const x = session(w, s);
+  if (x.done || !x.od || !x.od.ok && !x.sets[x.od.e].every(Boolean)) return null;
+  x.od.ok = !x.od.ok; save(); return x.od.ok;
+}
+/* 'pain' pauses that muscle's trials and Overdrives for a week and steps its tier back. */
+function checkRecovery(w, s, check) {
+  const x = session(w, s), day = today();
+  if (!x.od || x.od.d !== S.lastDay || !['ready', 'pain'].includes(check) || !x.sets[x.od.e].some(Boolean)) return false;
+  day.recovery[sessKey(w, s)] = { check, g: [groupOf(x.swaps[x.od.e] || D.EXERCISES[x.od.e].name, x.od.e)].filter(Boolean) };
+  save(); return true;
 }
 function swap(w, s, e, name) {
   const x = session(w, s);
@@ -842,11 +1236,12 @@ function liftHistory() {
   }
   return history;
 }
-function toggleSet(w, s, e, i) { const x = session(w, s); if (x.done) return null; x.sets[e][i] = !x.sets[e][i]; done(); return x.sets[e][i]; }
-function toggleExercise(w, s, e) { const x = session(w, s); if (x.done) return null; const to = !x.sets[e].every(Boolean); x.sets[e] = x.sets[e].map(() => to); done(); return to; }
+function toggleSet(w, s, e, i) { const x = session(w, s); if (x.done) return null; x.sets[e][i] = !x.sets[e][i]; if (x.od?.e === e && !x.sets[e][i]) x.od.ok = false; done(); return x.sets[e][i]; }
+function toggleExercise(w, s, e) { const x = session(w, s); if (x.done) return null; const to = !x.sets[e].every(Boolean); x.sets[e] = x.sets[e].map(() => to); if (x.od?.e === e && !to) x.od.ok = false; done(); return to; }
 function sessionReady(w, s) {
   const x = session(w, s);
-  return exerciseOrder(s, x).every(e => (!x.legacy && split(s).optional === e) || x.sets[e].every(Boolean));
+  // The extra Overdrive set is a dare, not a requirement.
+  return exerciseOrder(s, x).every(e => (!x.legacy && split(s).optional === e) || x.sets[e].slice(0, baseTargets(w, e, x).length).every(Boolean));
 }
 function stretchState(w, s) {
   const day = today(), key = sessKey(w, s), routine = D.STRETCHES[split(s).id];
@@ -877,12 +1272,13 @@ function toggleStretch(w, s, i) {
 }
 function finishSession(w, s) {
   const x = session(w, s); if (x.done || !sessionReady(w, s)) return null;
-  const history = liftHistory(), lifts = [];
+  const history = liftHistory(), lifts = [], groups = new Set();
   for (const e of exerciseOrder(s, x)) {
     const name = x.swaps[e] || D.EXERCISES[e].name, sets = x.actual[e];
     if (!x.legacy && split(s).optional === e && !x.sets[e].some(Boolean) && !sets.some(set => set.reps || set.lb !== null)) continue;
     if (sets.some(set => set.lb !== null && !set.reps)) return null;
     const old = history.get(name), { max, volume } = liftStats({ name, sets });
+    groups.add(groupOf(name, e));
     lifts.push({ name, sets, pr: !!old?.max && (max > old.max || volume > old.volume) });
   }
   const r = award({ ...R.workout, cat: 'train', label: split(s).name, crit: true, fixed: true });
@@ -892,18 +1288,20 @@ function finishSession(w, s) {
     S.lastGym = s;
     if (s === S.nextGym) S.nextGym = following(s);
   }
-  S.workoutLog.push({ id: uid(), d: S.lastDay, k: sessKey(w, s), xp: r.a.xp, lifts });
+  if (x.od?.ok) r.overdrive = award({ ...R.overdrive, cat: 'train', label: 'OVERDRIVE' });
+  S.workoutLog.push({ id: uid(), d: S.lastDay, k: sessKey(w, s), xp: r.a.xp, g: [...groups].filter(Boolean), lifts,
+    ...(x.od && { od: { name: x.swaps[x.od.e] || D.EXERCISES[x.od.e].name, mod: x.od.mod, ok: x.od.ok } }) });
   r.records = lifts.filter(l => l.pr).map(l => l.name);
   r.stretch = claimStretch(w, s);
-  r.combo = hybrid(); done(); return r;
+  r.combo = hybrid(); grantFeats(); done(); return r;
 }
 function repeatSession(w, s) {
   const x = session(w, s);
   if (!x.done || x.done === S.lastDay) return false;
-  x.done = ''; x.actual = {}; x.sets = {}; x.legacy = false;
+  x.done = ''; x.actual = {}; x.sets = {}; x.legacy = false; delete x.bar; delete x.od;
   session(w, s); done(); return true;
 }
-const bestPR = k => S.prs.filter(p => p.k === k).reduce((m, p) => Math.max(m, p.r), D.BASELINE[k]);
+const bestPR = k => S.prs.filter(p => p.k === k).reduce((m, p) => Math.max(m, p.r), S.settings.maxes[k]);
 function logPR(k, reps) {
   reps = Math.floor(Number(reps)); if (!(reps > 0 && reps < 1000)) return null;
   const old = bestPR(k), isPR = reps > old, r = isPR ? award({ ...R.pr, cat: 'train', label: D.EXERCISES[k].name + ' PR' }) : { a: null, killed: null };
@@ -926,10 +1324,10 @@ function hybrid() {
 const activityGroup = a => a.type === D.ACTIVITIES.run[0] ? 'warmup' : a.kind;
 function activityPay(a, previous) {
   const group = activityGroup(a);
-  if (previous >= (group === 'warmup' || group === 'sport' ? 2 : 1)) return { xp: group === 'run' ? 10 : 0, dmg: 0, gold: 0 };
+  if (previous >= (group === 'warmup' || group === 'sport' ? 2 : 1)) return { xp: group === 'run' ? R.extraRun : 0, dmg: 0, gold: 0 };
   if (group !== 'sport') return R[group];
-  const xp = Math.min(45, 10 + Math.round(a.minutes / 4 * ({ Light: 0.7, Moderate: 1, Hard: 1.3 })[a.intensity]));
-  return { xp, dmg: Math.min(30, Math.round(xp * 0.75)), gold: Math.min(6, Math.round(xp / 7)) };
+  const P = R.sport, xp = Math.min(P.max, P.base + Math.round(a.minutes / P.per * ({ Light: 0.7, Moderate: 1, Hard: 1.3 })[a.intensity]));
+  return { xp, dmg: Math.min(P.dmg, xp), gold: Math.min(P.gold, Math.round(xp / 5)) };
 }
 const bingoLabel = a => a.type === 'RUN CLUB' ? 'RUN CLUB' : a.kind === 'climb' && a.type === 'SRC' ? 'SRC CLIMB' : '';
 function logActivity(input) {
@@ -1022,11 +1420,15 @@ function shopState(it) {
   const h = S.hero;
   if (it.slot) {
     const id = it.tint || it.id;
-    return S.shop.owned.includes(id) ? { ok: true, owned: true, on: S.shop.equipped[it.slot].ids.includes(id) } : { ok: h.gold >= it.cost, why: 'NEED GOLD' };
+    return S.shop.owned.includes(id) ? { ok: true, owned: true, on: S.shop.equipped[it.slot].ids.includes(id) } : it.feat ? { ok: false, feat: true, why: 'FEAT: ' + it.feat.hint } : { ok: h.gold >= it.cost, why: 'NEED GOLD' };
   }
   if (it.id === 'tonic' && h.hollow) return { ok: false, why: 'HOLLOWED' };
   if (it.id === 'tonic' && h.hp >= 100) return { ok: false, why: 'HP FULL' };
-  if (it.id === 'shield' && h.extra >= 2) return { ok: false, why: 'MAX 2 EXTRA' };
+  if (it.id === 'shield') {
+    if (shields() >= D.PASSES.cap) return { ok: false, why: 'MAX ' + D.PASSES.cap };
+    const last = S.passes.filter(p => p.why === 'shop').reduce((m, p) => p.d > m ? p.d : m, ''), wait = last && D.PASSES.shopDays - diffDays(last, S.lastDay);
+    if (wait > 0) return { ok: false, why: `RESTOCK ${wait}D` };
+  }
   if (it.id === 'ward' && h.wards >= 3) return { ok: false, why: 'MAX 3' };
   return { ok: h.gold >= it.cost, why: 'NEED GOLD' };
 }
@@ -1039,7 +1441,7 @@ function buy(id) {
   const out = { it };
   if (it.slot) { S.shop.owned.push(it.tint || it.id); equip(S.shop, it); }
   else if (id === 'tonic') out.heal = heal(35);
-  else if (id === 'shield') h.extra++;
+  else if (id === 'shield') addPass('shield', 'buy-' + uid(), 1, 'shop');
   else if (id === 'ward') h.wards++;
   done(); return out;
 }
@@ -1049,7 +1451,7 @@ const timerLeft = (now = Date.now()) => !S.timer ? 0 : S.timer.running ? Math.ma
 function startTimer(min) { const total = Math.round(min * 60); S.timer = { total, left: total, endAt: Date.now() + total * 1000, running: true }; done(); }
 function pauseTimer() { const t = S.timer; if (!t) return; if (t.running) { t.left = timerLeft(); t.running = false; } else { t.endAt = Date.now() + t.left * 1000; t.running = true; } done(); }
 function dropTimer() { S.timer = null; done(); }
-function finishTimer() { S.timer = null; today().sprints++; const r = award({ xp: R.sprint.xp, dmg: R.sprint.dmg, gold: R.sprint.gold, cat: 'focus' }); done(); return r; }
+function finishTimer() { const deep = S.timer?.total >= D.FUEL.deepMinutes * 60; S.timer = null; today().sprints++; if (deep) today().deep++; const r = award({ xp: R.sprint.xp, dmg: R.sprint.dmg, gold: R.sprint.gold, cat: 'focus' }); done(); return r; }
 
 /* ---------- campfire ---------- */
 function lockAwards(day) {
@@ -1090,7 +1492,7 @@ function lightCampfire() {
   const prev = day.recap;
   day.saved = true; day.status = 'saved';
   day.recap = { base: out.base + (prev ? prev.base : 0), mult: out.mult, banked: total + (prev ? prev.banked : 0), streak: h.streak, quests: c.quests + c.shrunk, learn: c.learn };
-  lockAwards(day); done();
+  lockAwards(day); grantFeats(); done();
   return out;
 }
 function tomorrowFirst() {
@@ -1144,11 +1546,18 @@ function settle(target) {
       day.weekendLoss = { loose: before.loose - h.loose, xp: before.xp - h.xp, levels: before.level - h.level };
     }
     /* unfinished one-off quests carry over at half XP; dailies respawn on their own */
-    if (day.made) day.quests.filter(q => !q.core && !q.done && !q.deferred).forEach(q => S.queue.push({ ...normQuest(q), overdue: true, due: next }));
-    if (dow(next) === 1) h.free = Math.min(2, 4 - h.extra);
+    if (day.made) day.quests.filter(q => !q.core && !q.trial && !q.done && !q.deferred).forEach(q => S.queue.push({ ...normQuest(q), overdue: true, due: next }));
+    if (day.saved && cleanStreak(S, d) >= D.PASSES.forgeDays) {
+      const room = tokens() < D.PASSES.cap, burst = R.forgeBurst;
+      // Dated by the day, not the clock, so a device that opens late can't slot it after a spend.
+      addPass('shrink', 'forge-' + d, room ? 1 : 0, 'forge', d, Date.parse(d + 'T12:00:00Z'));
+      if (!room) { h.loose += burst.xp; h.life += burst.xp; S.cat.chest += burst.xp; h.gold += burst.gold; }
+      events.push({ type: 'forge', d, token: room, ...burst });
+    }
     S.lastDay = next;
   }
-  if (events.length || !dayRec(target).made) save();
+  grantFeats();
+  if (events.length || !dayRec(target).made) { recount(S); today(); save(); }
   return events;
 }
 function checkArmed() {
@@ -1160,8 +1569,9 @@ function quarterStats() {
   return {
     saved: ds.filter(d => d.saved).length, missed: ds.filter(d => d.status === 'missed').length,
     quests: ds.reduce((n, d) => n + d.quests.filter(q => q.done).length, 0), learn: ds.reduce((n, d) => n + Object.values(d.learn).filter(l => l.done).length, 0),
-    workouts: S.workoutLog.filter(w => inQuarter(w.d)).length, bosses: S.trophies.filter(t => inQuarter(t.day)).length,
-    xp: ds.reduce((n, d) => n + d.xp, 0), push: bestPR('push'), pull: bestPR('pull')
+    workouts: S.workoutLog.filter(w => inQuarter(w.d)).length, kills: S.trophies.filter(t => inQuarter(t.day)).length,
+    xp: ds.reduce((n, d) => n + d.xp, 0), push: bestPR('push'), pull: bestPR('pull'),
+    trials: ds.reduce((n, d) => n + d.quests.filter(q => isPhysical(q) && q.done).length, 0), ...feats()
   };
 }
 function claimQuarter() {
@@ -1180,19 +1590,23 @@ function importJSON(text) {
   const device = S.syncMeta.deviceId;
   S = normalize(st, gameDay());
   S.syncMeta.deviceId = device;
+  const wiped = seasonDue(S);
+  if (wiped) S = seasonReset(S);
   previousSave = null;
   /* restoring an older backup must not punish the days it knows nothing about */
   const now = gameDay();
-  if (S.lastDay < now) { if (mondayOf(S.lastDay) !== mondayOf(now)) S.hero.free = Math.min(2, 4 - S.hero.extra); S.lastDay = now; }
-  save(); return { ok: true };
+  if (S.lastDay < now) S.lastDay = now;
+  save(); return { ok: true, wiped };
 }
-function reset() { previousSave = null; S = fresh(gameDay()); save(); }
+function reset() { previousSave = null; S = fresh(gameDay()); if (seasonDue(S)) S.seasonWipeId = D.SEASON.id; save(); }
 
 window.QuestEngine = {
   KEY, get S() { return S; }, get memoryOnly() { return memoryOnly; }, onEmit(f) { emit = f; },
   load, save, reset, exportJSON, importJSON, normalize, applySync, compass, setSchedule, setWeekend, toggleWeekendRest, restCheckIn, clockLabel,
   finishIntro() { S.flags.intro = true; persist(); },
-  gameDay, addDays, diffDays, dow, mondayOf, need, totalXpForLevel, bank, chestGold, chestBonus, claimChest, rank, multFor, multToday, hardcore, isRest, inQuarter, shields, weekOf, bossAt, scheduled,
+  gameDay, addDays, diffDays, dow, mondayOf, need, totalXpForLevel, bank, chestGold, chestBonus, claimChest, rank, rankLevel, sProgress, feats, takeFeats, multFor, multToday, hardcore, isRest, inQuarter, shields, weekOf, bossAt, scheduled,
+  seasonDue, seasonReset, checkSeason, tokens, passes, hasPass, restCostsShield, gymDay, liftWaived, waiveWorkout, setGymDays, gaming, curfew, curfewAt, logCurfew, rested, curfewRun,
+  trainedGroups, painGroups, sessionGroups, groupOf, isPhysical, amount, rollTrial, redTarget, calibrate, setMax, suggestTiers, rollOverdrive, toggleOverdrive, checkRecovery,
   today, counts, fuelFor, gate, fullClear, previewSave, tomorrowFirst, lightCampfire, settle, checkArmed, quarterStats, claimQuarter,
   completeQuest, undoQuest, shrinkQuest, deferQuest, deleteQuest, addQuest, setLearnText, toggleLiving, completeLearn, undoLearn,
   session, targets, exerciseOrder, swap, setActual, liftHistory, bestSet, epley, strengthSeries, logMachine, toggleSet, toggleExercise, sessionReady, finishSession, repeatSession, bestPR, logPR, undoPR,
@@ -1322,7 +1736,7 @@ function reward(r, at, sound = 'chime', voice = '', note = '') {
   }
   if (r.combo) {
     burst(centre(), [...SOUL, ...SPARK], 46, 180);
-    banner('HYBRID COMBO', `+${r.combo.a.xp} XP, +20 DMG, +5 G`, { icon: 'flame', sound: 'crit', praise: 'combo' });
+    banner('HYBRID COMBO', `+${r.combo.a.xp} XP, +${r.combo.a.dmg} DMG, +${r.combo.a.gold} G`, { icon: 'flame', sound: 'crit', praise: 'combo' });
   }
   if (r.stretch) stretchBanner(r.stretch);
   const k = r.killed || r.combo?.killed || r.stretch?.killed;
@@ -1333,8 +1747,10 @@ function reward(r, at, sound = 'chime', voice = '', note = '') {
   }
   if (!voice) return;
   if (!D.PRAISE_TIERS[3].includes(voice)) { if (!k && !r.combo || note) praise(voice, { note }); return; }
-  banner(voice === 'hardclimb' ? 'HARD CLIMB' : 'HARD RUN', `+${a.xp} XP`, { icon: voice === 'hardclimb' ? 'chalk' : 'shoe', color: '#4ce062', praise: voice });
+  const [title, icon, color] = BIG[voice];
+  banner(title, `+${a.xp} XP / ${a.dmg} DMG / +${a.gold} G`, { icon, color, praise: voice });
 }
+const BIG = { hardclimb: ['HARD CLIMB', 'chalk', '#4ce062'], hardrun: ['HARD RUN', 'shoe', '#4ce062'], redgate: ['RED GATE CLEARED', 'skull', '#ff4a5e'] };
 const stretchBanner = r => banner('MOBILITY BONUS', `+${r.a.xp} XP / ${r.a.dmg} DMG / +${r.a.gold} G`, { icon: 'star', sound: 'chime', color: '#93ebac', praise: 'stretched' });
 function bingoReward(g, at) {
   if (!g || !g.tiles.length && !g.lines.length) return;
@@ -1388,6 +1804,7 @@ function keepFocus(root, fn) {
 }
 
 /* ---------- HUD ---------- */
+const levelRank = (level = view().level) => E.rank(E.rankLevel(level));
 const avatar = document.createElement('canvas'); avatar.width = avatar.height = 36;
 function hearts(h) {
   let s = '';
@@ -1395,19 +1812,68 @@ function hearts(h) {
   return s;
 }
 const moodOf = h => h.hollow || h.hp <= 30 ? 'hurt' : h.cursed ? 'cursed' : '';
+const beforeSeason = () => Date.now() < D.SEASON.at;
+function seasonLeft() {
+  const m = Math.max(0, Math.ceil((D.SEASON.at - Date.now()) / 6e4)), d = Math.floor(m / 1440), h = Math.floor(m / 60) % 24;
+  return d ? `${d}D ${h}H` : h ? `${h}H ${m % 60}M` : `${m}M`;
+}
+/* ---------- time locks ---------- */
+const lightsOut = c => clockLabel(c.limit % 1440);
+function gamingPill() {
+  const g = E.gaming();
+  return `<button class="lock-pill ${g.open ? 'open' : ''}" id="gaming" data-act="gaming">${img(g.open ? 'star' : 'lock', 16)}<span>${g.label}</span></button>`;
+}
+function curfewPill() {
+  const c = E.curfew(), e = c.entry?.r;
+  const text = e === 'hit' ? 'LIGHTS OUT' : e === 'miss' ? 'MISSED' : c.phase === 'late' ? 'PAST CURFEW' : c.phase === 'warn' ? `LAST RUN ${c.left}M` : lightsOut(c);
+  return `<button class="lock-pill night ${e ? 'open' : c.phase}" id="curfew" data-act="curfew" aria-label="Shadow Hour curfew: ${text}${E.rested() ? '. Rested Aura is on' : ''}">${img('moon', 16)}<span>${text}${E.rested() ? ' <b>AURA</b>' : ''}</span></button>`;
+}
+function curfewModal() {
+  const C = D.CURFEW, pct = Math.round((C.aura - 1) * 100);
+  openModal({ title: 'SHADOW HOUR', icon: 'moon', color: '#5a2a8f', backdrop: true, render: () => {
+    const c = E.curfew(), run = H().curfewStreak, best = E.feats().curfew, zone = C.zones.find(z => z[0] === S().settings.curfewTz)?.[1];
+    const week = Array.from({ length: 7 }, (_, i) => E.addDays(c.night, i - 6)).map(d => { const r = S().curfew[d]?.r; return `<span class="${r || ''}"><small>${DAYN[E.dow(d)][0]}</small>${r === 'hit' ? 'OK' : r === 'miss' ? 'X' : '-'}</span>`; }).join('');
+    const tonight = c.entry?.r === 'hit' ? '<p class="green">Logged for tonight. Screen off, go.</p>' : c.entry ? '<p class="muted">Logged as a late one. Tomorrow night is the one that matters now.</p>' :
+      c.phase === 'late' ? '<button class="btn block" data-act="curfew-log" data-v="miss">I STAYED UP LATE</button>' :
+      c.phase === 'day' ? '' : '<button class="btn primary block" data-act="curfew-log" data-v="hit">LIGHTS OUT NOW</button>';
+    return `<p>Tonight the lights go out at <b class="gold">${lightsOut(c)}</b>. Last Run warning at ${clockLabel(c.warn % 1440)}.</p>
+      ${E.rested() ? `<p class="cyan">Rested Aura is on: +${pct}% XP today.</p>` : ''}${c.ask ? `<h3>LAST NIGHT (${nice(c.last)})</h3><div class="btns"><button class="btn good" data-act="curfew-log" data-v="hit">I MADE IT</button><button class="btn" data-act="curfew-log" data-v="miss">STAYED UP</button></div>` : ''}${tonight}
+      <div class="nights" role="img" aria-label="Last seven nights">${week}</div>
+      <ul class="rows"><li><span>Curfew streak</span><b class="gold">${run}</b></li><li><span>Best</span><b>${best}</b></li><li><span>Sunday to Thursday</span><b>12:00 AM</b></li><li><span>Friday and Saturday</span><b>1:30 AM</b></li><li><span>Clock used</span><b>${esc(zone || '')}</b></li></ul>
+      <p class="small muted">Made it: +${pct}% XP the next day. One late night costs the aura and ${C.miss} HP. Two in a row costs ${C.missAgain} HP and the streak. You can log last night until ${clockLabel(C.checkInUntil)}. HP is only at risk in hardcore mode.</p>`;
+  } });
+}
+function passesModal() {
+  const P = D.PASSES, card = (icon, n, name, text) => `<div class="well pass"><div class="row">${img(icon, 32)}<h3 class="grow">${name}</h3><b class="gold">${n} / ${P.cap}</b></div><p class="small">${text}</p></div>`;
+  openModal({ title: 'RELIEF PASSES', icon: 'shield', backdrop: true, render: () => card('token', E.tokens(), 'SHRINK TOKENS', `One token cuts one quest or trial down to its small version. You can't buy them. ${P.forgeDays} saved days with no shrinks forges one. You are at ${H().cleanNoShrinkStreak} / ${P.forgeDays}.`) +
+    card('shield', E.shields(), 'DEFER SHIELDS', `Your weekend, trip and midterm passes. One moves a quest to tomorrow, covers a trial, covers a workout, or pays for a second rest day in the same weekend. You get one from every level-${D.CHEST.shieldEvery} chest (3, 6, 9...), or from the shop once every ${P.shopDays} days.`) +
+    '<p class="small muted">Change your mind the same day and a shrink or a skipped workout gives its pass back.</p>' });
+}
+const curfewKey = 'quest2027_lastrun';
+/* One banner at Last Run and one at lights-out, per night. */
+function checkCurfew() {
+  const c = E.curfew();
+  if (c.entry || !['warn', 'late'].includes(c.phase) || !S().flags.intro) return;
+  const mark = `${c.night}:${c.phase}`;
+  if (sessionStorage.getItem(curfewKey) === mark) return;
+  sessionStorage.setItem(curfewKey, mark);
+  if (c.phase === 'warn') banner('LAST RUN', `Finish this one, then log off. Lights out at ${lightsOut(c)}.`, { icon: 'moon', color: '#b366ff', sound: 'timer', buzz: [60, 60, 60] });
+  else banner('LIGHTS OUT', 'It is past curfew. Whatever it is, it will be there tomorrow.', { icon: 'moon', color: '#b366ff', sound: 'livingOff', buzz: [60, 60, 120] });
+}
+
 function renderHud() {
+  UI.heroLevel = E.rankLevel(view().level);
   const h = view(), need = E.need(h.level), hard = E.hardcore(), a = Math.min(1, h.xp / need), b = Math.min(1 - a, h.loose / need), w = E.weekOf();
-  const mode = h.hollow ? `<span class="hollow">HOLLOWED: TRIAL ${h.hollow.trial}/2</span>` : h.cursed ? '<span class="cursed">CURSED: 0.75x XP</span>' : hard ? `<span class="hard">HARDCORE${w >= 1 && w <= 10 ? ' WEEK ' + w : w === 11 ? ' FINALS' : ''}</span>` : '<span class="safe">TRAINING: SAFE MODE</span>';
-  const p = E.previewSave(), sh = E.shields();
-  let shields = ''; for (let i = 0; i < Math.max(2, sh); i++) shields += img(i < sh ? 'shield' : 'shieldEmpty', 16);
+  const mode = h.hollow ? `<span class="hollow">HOLLOWED: TRIAL ${h.hollow.trial}/2</span>` : h.cursed ? '<span class="cursed">CURSED: 0.75x XP</span>' : hard ? `<span class="hard">HARDCORE${w >= 1 && w <= 10 ? ' WEEK ' + w : w === 11 ? ' FINALS' : ''}</span>` : `<span class="safe">${beforeSeason() ? 'TRAINING' : 'SAFE MODE'}</span>`;
+  const p = E.previewSave(), sh = E.shields(), tk = E.tokens();
   $('#hud').innerHTML = `<div class="hud-grid"><div class="avatar ${moodOf(h)}" id="avatar-slot"></div><div>
-    <div class="hud-1"><div class="lv">LEVEL ${h.level}<b>${E.rank(h.level)}</b></div>
+    <div class="hud-1"><div class="lv">LEVEL ${h.level}<b>${levelRank(h.level)}</b></div>
       <span class="stat gold" aria-label="${h.gold} gold">${img('coin', 16)}${h.gold}</span>
       <button class="icon-btn" id="btn-mute" data-act="mute" aria-label="Sound" aria-pressed="${!S().settings.muted}">${img(S().settings.muted ? 'soundOff' : 'soundOn', 20)}</button>
       <button class="icon-btn" id="btn-gear" data-act="settings" aria-label="Settings">${img('gear', 22)}</button></div>
     <div class="xpbar" role="img" aria-label="XP ${h.xp} of ${need}, ${h.loose} loose and not yet banked"><i style="width:calc((100% - 6px)*${a.toFixed(3)})"></i>${h.loose ? `<i class="loose" style="left:calc(3px + (100% - 6px)*${a.toFixed(3)});width:calc((100% - 6px)*${b.toFixed(3)})"></i>` : ''}<span>XP ${h.xp}/${need}${h.loose ? `<em>+${h.loose} LOOSE</em>` : ''}</span></div>
-    <div class="hud-3"><span class="hearts" role="img" aria-label="${h.hp} of 100 HP">${hearts(h)}<b>${h.hp}/100</b></span><span class="shields" role="img" aria-label="${plural(sh, 'defer shield')}">${shields}</span><span class="stat ${h.streak > 2 ? 'amber' : ''}" aria-label="${h.streak} day streak">${img(h.cursed ? 'flame_cursed' : S().shop.tint === 'amber' ? 'flame' : 'flame_' + S().shop.tint, 16)}${h.streak}</span></div>
-  </div></div><div class="strip">${mode}<button class="sync-pill" id="sync-pill" data-act="sync-now" aria-label="Sync now" hidden></button>${H().pendingChests.length && !UI.fake ? `<button class="chest-pill" data-act="chest" aria-label="${plural(H().pendingChests.length, 'level-up chest')} waiting. Open">${img('chest', 16)}x${H().pendingChests.length}</button>` : ''}<span>${h.wards ? `<span class="gold">WARD x${h.wards}</span> ` : ''}${H().multBreak === S().lastDay ? '<span class="red">BROKEN 1.0x</span>' : `${fmtX(p.mult)} FLAME`}</span></div>`;
+    <div class="hud-3"><span class="hearts" role="img" aria-label="${h.hp} of 100 HP">${hearts(h)}<b>${h.hp}/100</b></span><button class="passes" id="passes" data-act="passes" aria-label="${plural(sh, 'Defer Shield')}, ${plural(tk, 'Shrink Token')}. What are these?"><span class="${sh ? '' : 'none'}">${img(sh ? 'shield' : 'shieldEmpty', 16)}${sh}</span><span class="${tk ? '' : 'none'}">${img('token', 16)}${tk}</span></button><span class="stat ${h.streak > 2 ? 'amber' : ''}" aria-label="${h.streak} day streak">${img(h.cursed ? 'flame_cursed' : S().shop.tint === 'amber' ? 'flame' : 'flame_' + S().shop.tint, 16)}${h.streak}</span></div>
+  </div></div><div class="strip">${mode}<button class="sync-pill" id="sync-pill" data-act="sync-now" aria-label="Sync now" hidden></button>${H().pendingChests.length && !UI.fake ? `<button class="chest-pill" data-act="chest" aria-label="${plural(H().pendingChests.length, 'level-up chest')} waiting. Open">${img('chest', 16)}x${H().pendingChests.length}</button>` : ''}<span>${h.wards ? `<span class="gold">WARD x${h.wards}</span> ` : ''}${H().multBreak === S().lastDay ? '<span class="red">BROKEN 1.0x</span>' : `${fmtX(p.mult)} FLAME`}</span></div><div class="strip locks">${gamingPill()}${curfewPill()}</div>${beforeSeason() ? `<div class="season-pill">SAFE MODE — RESETS JAN 4 · 12:00 AM PST <b id="season-left">${seasonLeft()}</b></div>` : ''}`;
   $('#avatar-slot').append(avatar);
   syncStatus();
   updateDusk();
@@ -1428,9 +1894,13 @@ function syncStatus() {
   }
 }
 function updateDusk() {
+  const el = $('#dusk'), c = E.curfew(), live = c.entry ? '' : c.phase;
   const now = new Date(), [hh, mm] = S().settings.bedtime.split(':').map(Number);
   const minutes = (h, m) => (h < 4 ? h + 24 : h) * 60 + m;
-  $('#dusk').hidden = E.today().saved || minutes(now.getHours(), now.getMinutes()) < minutes(hh, mm) - 45;
+  const winding = !E.today().saved && minutes(now.getHours(), now.getMinutes()) >= minutes(hh, mm) - 45;
+  const text = live === 'late' ? `Past lights-out (${lightsOut(c)}). Close it. It will be there tomorrow.` : live === 'warn' ? `LAST RUN: ${c.left} min to lights-out. Finish this one, then log off.` : winding ? "It's getting late. Light the fire and go to bed." : '';
+  el.hidden = !text; el.classList.toggle('last-run', ['warn', 'late'].includes(live));
+  if (text && el.textContent !== text) el.textContent = text;
 }
 function renderNav() {
   const dot = { camp: !E.today().saved && E.gate().ok || H().pendingChests.length > 0 };
@@ -1447,6 +1917,12 @@ function render(all) {
   main.scrollTop = y;
   syncScene();
   if (all) stack.forEach(m => m.refresh());
+  const games = E.gaming();
+  if (UI.gamesOpen === false && games.open && !games.free) toast(`${img('star', 16)}Gaming unlocked. Go play, no guilt.`);
+  UI.gamesOpen = games.open;
+  // Wait a beat so the banner for the action itself goes first.
+  const fresh = E.takeFeats();
+  if (fresh.length) setTimeout(() => fresh.forEach(it => banner('FEAT UNLOCKED', `${it.name}. Equip it in the Sanctuary.`, { icon: it.icon, color: '#b366ff', sound: 'level', praise: 'feat' })));
 }
 /* Animated canvases outlive re-renders and are dropped back into their slots */
 const campCanvas = document.createElement('canvas'), bossCanvas = document.createElement('canvas'), actor = new X.BossActor(bossCanvas);
@@ -1464,18 +1940,18 @@ const campItems = shop => Object.values(shop.equipped).flatMap(slot => slot.ids)
 function syncScene() {
   const h = view(), b = UI.fakeBoss || E.bossAt();
   X.Diorama.set({ floor: UI.fake?.level ? D.floorAt(h.level) : S().tower.floor, items: campItems(S().shop),
-    cursed: !!h.cursed, wounded: h.hp <= 30, hollowed: !!h.hollow, fireflies: h.streak >= 7, living: S().living || Object.values(E.today().learn).some(l => l.living), level: h.level, tint: S().shop.tint, boss: b.sprite, bossDead: !!b.dead });
+    cursed: !!h.cursed, wounded: h.hp <= 30, hollowed: !!h.hollow, fireflies: h.streak >= 7, living: S().living || Object.values(E.today().learn).some(l => l.living), level: E.rankLevel(h.level), tint: S().shop.tint, boss: b.sprite, bossDead: !!b.dead });
   actor.set(b.sprite, !!b.dead);
 }
 
 /* ---------- CAMP ---------- */
-const xpOf = n => Math.round(n * (H().cursed ? D.PENALTY.curse : 1));
+const xpOf = n => Math.round(n * (H().cursed ? D.PENALTY.curse : 1) * (E.rested() ? D.CURFEW.aura : 1));
 function bossHtml() {
   const day = E.today();
   const b = UI.fakeBoss || E.bossAt(), left = E.diffDays(S().lastDay, b.end), hard = E.hardcore() && !day.weekendRest?.on;
-  const when = b.dead ? 'Slain. Trophy on the Stats shelf.' : day.weekendRest?.on ? 'Rest Mode · No strike tonight.' : !hard ? b.taunt : left <= 0 ? 'Strikes tonight: -15 HP, -50 XP' : `Strikes ${nice(b.end)} night`;
+  const when = b.dead ? 'Slain. Trophy on the Stats shelf.' : day.weekendRest?.on ? 'Rest Mode · No strike tonight.' : !hard ? b.taunt : left <= 0 ? `Strikes tonight: -${D.PENALTY.bossHp} HP, -${D.PENALTY.bossXp} XP` : `Strikes ${nice(b.end)}`;
   return `<div class="boss"><span id="boss-slot"></span><div class="grow"><div class="nm">${esc(b.name)}</div><div class="hpbar" role="img" aria-label="Boss HP ${b.hp} of ${b.max}"><i style="width:calc((100% - 6px)*${(b.hp / b.max).toFixed(3)})"></i><span>${b.dead ? 'DEFEATED' : `${b.hp} / ${b.max}`}</span></div><div class="small ${hard && !b.dead && left <= 1 ? 'red' : 'muted'}">${esc(when)}</div></div>
-    <div class="boss-log small"><p>Everything you finish hits the boss.</p>
+    <div class="boss-log small"><p>Real work hurts it.</p>
     <button class="text-btn cyan" data-act="hits" aria-expanded="${!!UI.hits}">TODAY / ${day.dmg} DMG ${UI.hits ? '-' : '+'}</button>
     ${UI.hits ? `<ul class="rows">${day.hits.map(x => `<li><span>${esc(x.label)}</span><b class="red">-${x.dmg}</b></li>`).join('') || '<li>Nothing yet. It is just standing there.</li>'}</ul>` : ''}</div></div>`;
 }
@@ -1494,19 +1970,47 @@ function alertsHtml() {
     const g = E.gate(), rest = ['rest', 'holiday'].includes(g.mode), need = g.needQuests || 2;
     box('curse alarm', 'boss_centipede', 'ESCAPE CHECKLIST', `0.75x XP until you escape.${h.soul ? ` Dropped Soul: ${h.soul.xp} XP. Reclaim ${Math.round(h.soul.xp * D.PENALTY.soulReclaim)} today or lose it on a miss.` : ''}`,
       rest ? `<ol><li>${g.ok ? 'Done. The fire is ready.' : esc(g.msg)}</li><li>Light the campfire today</li></ol>` :
-        `<ol><li>${g.anchor ? 'Done' : 'Open'} / One class or real movement</li><li>${Math.min(g.target, g.fuel.total)}/${g.target} fuel</li><li>${Math.min(need, g.quests)}/${need} quests, shrunk is fine</li><li>Light the campfire today</li></ol>`);
+        `<ol>${g.reqs.map(r => `<li>${r.ok ? 'Done' : 'Open'} / ${esc(r.what[0].toUpperCase() + r.what.slice(1))}</li>`).join('')}<li>${Math.min(g.target, g.fuel.total)}/${g.target} fuel</li><li>${Math.min(need, g.quests)}/${need} quests, shrunk is fine</li><li>Light the campfire today</li></ol>`);
   }
+  const c = E.curfew();
+  if (c.ask) box('night', 'moon', 'LIGHTS OUT LAST NIGHT?', `${nice(c.last)}, curfew was ${lightsOut(E.curfewAt(c.last))}. Just be honest. Made it pays +${Math.round((D.CURFEW.aura - 1) * 100)}% XP today.`, '<div class="btns"><button class="btn good" id="curfew-hit" data-act="curfew-log" data-v="hit">I MADE IT</button><button class="btn" data-act="curfew-log" data-v="miss">STAYED UP</button></div>');
   if (E.isRest(S().lastDay)) box('rest', 'tent', `${D.QUARTER.restDays[S().lastDay]}: REST SHRINE`, 'No penalty if you skip today. Saving still counts.');
   if (S().lastDay >= D.QUARTER.end && !S().flags.quarter) box('chest', 'chest', 'QUARTER CLEAR', 'Your Grand Chest is ready.', '<button class="btn primary block" style="margin-top:10px" data-act="quarter">OPEN IT</button>');
   return out.join('');
 }
+const FAMILY = { focus: 'FOCUS LOCK', mobility: 'RECOVERY TRIAL' };
+function trialHtml(q) {
+  const t = q.trial, R = D.REWARD, def = D.TRIALS.find(x => x.id === t.t), fam = D.FAMILIES[t.family], red = t.red && !q.shrunk, k = q.shrunk ? 0.5 : 1;
+  const pay = t.family === 'focus' ? R.lock : red ? R.redGate : R.trial, must = E.isPhysical(q) && E.gate().reqs.some(r => r.id === 'trial');
+  const wins = fam && H().familyWins[t.family];
+  return `<div class="quest panel trial ${red ? 'system alarm red-gate' : ''} ${q.shrunk ? 'shrunk' : ''}"><div class="trial-h"><span>${t.red ? 'RED GATE / SUDDEN TRIAL' : fam ? `${fam.label.toUpperCase()} TRIAL` : FAMILY[t.family]}</span><span class="${must ? 'amber' : 'muted'}">${must ? 'REQUIRED' : 'OPTIONAL'}</span></div>
+    <div class="t">${esc(q.shrunk ? q.shrink : q.title)}</div><p class="small muted">${esc(def?.desc || '')}</p>
+    ${red ? `<p class="small">Normally ${E.amount(t.base, t.unit)}. Today only, and it never raises your tier.</p>` : fam && !t.red ? `<p class="small muted">Tier ${t.tier}. ${q.shrunk ? 'Shrunk days hold the tier where it is.' : `${plural(fam.wins - wins, 'clean win')} to go up.`}</p>` : ''}
+    <div class="meta"><span class="cyan">+${xpOf(pay.xp * k)} XP</span> &nbsp; <span class="red">${Math.round(pay.dmg * k)} DMG</span>${q.shrunk ? ' &nbsp; <span class="green">SHRUNK</span>' : ''}</div>
+    <div class="acts"><button class="btn good" data-act="q-done" data-id="${q.id}">DONE</button><button class="btn" data-act="q-shrink" data-id="${q.id}">${q.shrunk ? 'FULL' : `${img('token', 16)}SHRINK`}</button><button class="btn" data-act="q-defer" data-id="${q.id}">${img(E.shields() ? 'shield' : 'shieldEmpty', 16)}DEFER</button></div></div>`;
+}
+function workoutRow() {
+  const day = E.today(), f = E.fuelFor(day), s = D.SESSIONS.find(x => x.id === S().nextGym), waived = E.liftWaived();
+  if (!E.gymDay() || day.weekendRest?.on) return '';
+  if (waived) return `<div class="quest fin">${img('shield', 16)}<span class="t">Scheduled workout</span>${day.saved ? '<span class="muted small">Covered</span>' : '<button class="btn" data-act="waive">TAKE IT BACK</button>'}</div>`;
+  if (f.weekendMove) return `<div class="quest fin ok">${img('star', 16)}<span class="t">${f.parts.workout ? 'Scheduled workout' : 'Moved today. That covers the workout'}</span></div>`;
+  if (day.saved) return '';
+  return `<div class="quest panel trial"><div class="trial-h"><span>SCHEDULED WORKOUT</span><span class="amber">REQUIRED</span></div><div class="t">${esc(s?.name || 'Workout')}</div><p class="small muted">A run or a climb covers it too. Logging it unlocks the games.</p>
+    <div class="btns"><button class="btn good" data-act="tab" data-v="train">GO TRAIN</button><button class="btn" data-act="waive">${img(E.shields() ? 'shield' : 'shieldEmpty', 16)}RELIEF PASS</button></div></div>`;
+}
+function trialsHtml() {
+  const day = E.today(), qs = day.quests.filter(q => q.trial), row = workoutRow();
+  if (!qs.length && !row) return '';
+  return `<div class="section" id="trials"><h2>${img('skull', 24)}TODAY'S TRIALS<span class="end">${qs.filter(q => q.done || q.deferred).length}/${qs.length}</span></h2>${row}${qs.map(questHtml).join('')}</div>`;
+}
 function questHtml(q) {
   const t = D.TIERS[q.tier], half = q.shrunk || q.overdue, xp = xpOf(t.xp * (half ? 0.5 : 1)), dmg = Math.round(t.dmg * (q.shrunk ? 0.5 : 1));
   if (q.done) return `<div class="quest fin ok">${img('star', 16)}<span class="t">${esc(q.shrunk && q.shrink ? q.shrink : q.title)}</span><span class="xp">+${q.award ? q.award.xp : 0}</span>${q.award && !q.award.banked ? `<button class="btn" data-act="q-undo" data-id="${q.id}" aria-label="Undo ${esc(q.title)}">UNDO</button>` : ''}</div>`;
-  if (q.deferred) return `<div class="quest fin">${img('shield', 16)}<span class="t">${esc(q.title)}</span><span class="muted small">Tomorrow</span></div>`;
+  if (q.deferred) return `<div class="quest fin">${img('shield', 16)}<span class="t">${esc(q.title)}</span><span class="muted small">${q.trial ? 'Covered' : 'Tomorrow'}</span></div>`;
+  if (q.trial) return trialHtml(q);
   return `<div class="quest panel ${q.shrunk ? 'shrunk' : ''}"><div class="t">${esc(q.shrunk ? q.shrink || q.title + ' (15 min)' : q.title)}</div>
     <div class="meta"><span class="cyan">+${xp} XP</span> &nbsp; <span class="red">${dmg} DMG</span>${q.shrunk ? ' &nbsp; <span class="green">SHRUNK</span>' : ''}${q.overdue ? ' &nbsp; <span class="amber">CARRIED OVER</span>' : ''}${q.core && !E.today().rerolled ? `<button class="text-btn muted" data-act="reroll" data-id="${q.id}">REROLL</button>` : ''}</div>
-    <div class="acts"><button class="btn good" data-act="q-done" data-id="${q.id}">DONE</button><button class="btn" data-act="q-shrink" data-id="${q.id}">${q.shrunk ? 'FULL' : 'SHRINK'}</button><button class="btn" data-act="q-defer" data-id="${q.id}">${img(E.shields() ? 'shield' : 'shieldBroken', 16)}DEFER</button><button class="btn sq" data-act="q-del" data-id="${q.id}" aria-label="Delete ${esc(q.title)}">X</button></div></div>`;
+    <div class="acts"><button class="btn good" data-act="q-done" data-id="${q.id}">DONE</button><button class="btn" data-act="q-shrink" data-id="${q.id}">${q.shrunk ? 'FULL' : `${img('token', 16)}SHRINK`}</button><button class="btn" data-act="q-defer" data-id="${q.id}">${img(E.shields() ? 'shield' : 'shieldBroken', 16)}DEFER</button><button class="btn sq" data-act="q-del" data-id="${q.id}" aria-label="Delete ${esc(q.title)}">X</button></div></div>`;
 }
 function phaseNow() { const h = new Date().getHours(); if (h < 4) return 'evening'; return D.PHASES.filter(p => h >= p.from).pop().id; }
 function addHtml() {
@@ -1522,11 +2026,11 @@ function addHtml() {
 function learnHtml() {
   const day = E.today(), h = H();
   return `<div class="section" id="learn-queue" tabindex="-1"><h2>${img('scroll', 24)}LEARN QUEUE<span class="end">${E.counts().learn}/4</span></h2>
-    <div class="panel well" style="padding:6px 14px"><button class="switch" role="switch" aria-checked="${S().living}" id="lrm-all" data-act="living"><span class="tog"></span><span class="grow"><span class="head" style="font-size:13px">LIVING ROOM MODE</span><br><span class="small muted">PC closed: +25 XP, +10 DMG</span></span>${img('potion', 32)}</button>
-    <div class="row small" style="padding-bottom:9px"><span class="disc" role="img" aria-label="Discipline ${h.disc} of 3">${[0, 1, 2].map(i => `<i class="${i < h.disc ? 'on' : ''}"></i>`).join('')}</span><span class="muted">Fill 3: +10 HP, +30 gold</span></div></div>
+    <div class="panel well" style="padding:6px 14px"><button class="switch" role="switch" aria-checked="${S().living}" id="lrm-all" data-act="living"><span class="tog"></span><span class="grow"><span class="head" style="font-size:13px">LIVING ROOM MODE</span><br><span class="small muted">PC closed: +${D.REWARD.living.xp} XP, +${D.REWARD.living.dmg} DMG a class</span></span>${img('potion', 32)}</button>
+    <div class="row small" style="padding-bottom:9px"><span class="disc" role="img" aria-label="Discipline ${h.disc} of 3">${[0, 1, 2].map(i => `<i class="${i < h.disc ? 'on' : ''}"></i>`).join('')}</span><span class="muted">Fill 3: +${D.REWARD.discipline.hp} HP, +${D.REWARD.discipline.gold} gold</span></div></div>
     ${D.CLASSES.map(c => {
       const l = day.learn[c.id], locked = l.done && l.award && l.award.banked, code = esc(S().schedule.labels[c.id]);
-      return `<div class="panel chip ${l.done ? 'done' : ''}" style="--c:${c.color}"><div class="top">${img(c.icon, 32)}<div class="grow"><div class="code">${code}</div><div class="small muted">${l.done ? `<span class="cyan">+${l.award ? l.award.xp : 0} XP</span>${locked ? ' banked' : ''}` : E.scheduled(c.id) ? `${esc(c.name)}, +${xpOf(30 + (l.living ? 25 : 0))} XP` : 'Not scheduled: bonus'}</div></div>
+      return `<div class="panel chip ${l.done ? 'done' : ''}" style="--c:${c.color}"><div class="top">${img(c.icon, 32)}<div class="grow"><div class="code">${code}</div><div class="small muted">${l.done ? `<span class="cyan">+${l.award ? l.award.xp : 0} XP</span>${locked ? ' banked' : ''}` : E.scheduled(c.id) ? `${esc(c.name)}, +${xpOf(D.REWARD.learn.xp + (l.living ? D.REWARD.living.xp : 0))} XP` : 'Not scheduled: bonus'}</div></div>
         <button class="lrm" id="lrm-${c.id}" data-act="living" data-v="${c.id}" aria-pressed="${l.living}" aria-label="Living Room Mode for ${code}">${img('potion', 24)}</button>
         <button class="check" id="chk-${c.id}" data-act="learn" data-v="${c.id}" aria-pressed="${l.done}" aria-label="${code} done"><i></i></button></div>
       <div class="fields"><input class="in" id="tp-${c.id}" data-in="topic" data-v="${c.id}" maxlength="160" value="${esc(l.topic)}" placeholder="Topic: ${esc(c.hint.replace('e.g. ', ''))}" aria-label="${code} topic" enterkeyhint="done">
@@ -1542,15 +2046,13 @@ function timerHtml() {
     <button class="btn primary block" data-act="t-start">START SPRINT</button>`;
   else { const l = E.timerLeft(); b = `<div class="timer"><span id="t-glass">${img('hourglass', 48)}</span><div class="grow"><div class="clock" id="t-clock" role="timer">${mmss(l)}</div></div></div><div class="meter"><i id="t-bar" style="width:calc((100% - 6px)*${(1 - l / t.total).toFixed(3)})"></i></div>
     <div class="btns"><button class="btn" data-act="t-pause">${t.running ? 'PAUSE' : 'RESUME'}</button><button class="btn danger" data-act="t-drop">ABANDON</button></div>`; }
-  return `<div class="section" id="focus-sprint" tabindex="-1"><h2>${img('hourglass', 24)}FOCUS SPRINT<span class="end">${E.today().sprints ? `${E.today().sprints} TODAY` : '+20 XP'}</span></h2><div class="panel form">${b}</div></div>`;
+  return `<div class="section" id="focus-sprint" tabindex="-1"><h2>${img('hourglass', 24)}FOCUS SPRINT<span class="end">${E.today().sprints ? `${E.today().sprints} TODAY` : `+${xpOf(D.REWARD.sprint.xp)} XP`}</span></h2><div class="panel form">${b}</div></div>`;
 }
 /* ---------- campfire fuel ---------- */
 function gateTags(g) {
   const tag = (on, text) => `<span class="gate-tag ${on ? 'on' : ''}">${text}</span>`;
   if (g.mode === 'holiday') return tag(true, 'OPTIONAL');
-  if (g.mode === 'weekend') return tag(g.moved, 'MOVE');
-  if (g.mode === 'rest') return tag(g.moved, 'RECOVER');
-  return tag(g.anchor, 'LEARN / MOVE') + (g.cursed ? tag(g.quests >= g.needQuests, `${Math.min(g.quests, g.needQuests)}/${g.needQuests} QUESTS`) : '');
+  return g.reqs.map(r => tag(r.ok, r.tag)).join('') + (g.cursed ? tag(g.quests >= g.needQuests, `${Math.min(g.quests, g.needQuests)}/${g.needQuests} QUESTS`) : '');
 }
 const byQuests = g => ['weekend', 'rest'].includes(g.mode);
 function fuelBar(g) {
@@ -1560,42 +2062,53 @@ function fuelBar(g) {
   return `<button class="fuel ${g.ok ? 'full' : ''}" id="btn-fuel" data-act="fuel" aria-haspopup="dialog"><span class="fuel-n">${label}</span>${gateTags(g)}<span class="fuel-q" aria-hidden="true">HOW?</span><span class="vh">Show what earns fuel</span>
     <i class="meter"><i style="width:calc((100% - 6px)*${part.toFixed(3)})"></i></i></button>`;
 }
-/* next is what one more of it adds right now. anchor and quest say which extra rule it also satisfies. */
+/* next is what one more of it adds right now. meets lists the requirements it also covers. */
 function fuelRows(g) {
   const F = D.FUEL, p = g.fuel.parts, day = E.today(), T = D.TIERS;
-  const open = day.quests.filter(q => !q.done && !q.deferred).map(q => q.shrunk ? F.shrunk : F.quest[q.tier]);
+  const left = day.quests.filter(q => !q.done && !q.deferred), worth = q => q.shrunk ? F.shrunk : F.quest[q.tier];
+  const open = left.filter(q => !q.trial).map(worth), trial = left.find(E.isPhysical), lock = day.quests.find(q => q.trial?.family === 'focus'), lockHas = lock?.done ? worth(lock) : 0;
   const once = key => p[key] ? 0 : F[key], capped = key => p[key] < F[key + 'Cap'] ? F[key] : 0;
+  const unmet = g.reqs.filter(r => !r.ok).map(r => r.id), move = ['move'];
   return [
-    { name: 'Class learned', pays: `+${F.learn} each`, have: p.learn, next: D.CLASSES.some(c => !day.learn[c.id].done) ? F.learn : 0, anchor: true },
+    { name: 'Finished workout', pays: `+${F.workout}`, have: p.workout, next: once('workout'), meets: move },
+    { name: 'Run', pays: `+${F.run}`, have: p.run, next: once('run'), meets: move },
+    { name: 'Climb', pays: `+${F.climb}`, have: p.climb, next: once('climb'), meets: move },
+    { name: `Sport, ${F.sportMinutes}+ min`, pays: `+${F.sport}`, have: p.sport, next: once('sport') },
+    { name: 'Class learned', pays: `+${F.learn} each`, have: p.learn, next: D.CLASSES.some(c => !day.learn[c.id].done) ? F.learn : 0, meets: ['study'] },
     { name: 'Living Room Mode', pays: `+${F.living} on top of a class, ${F.livingCap} max a day`, have: p.living, next: 0 },
-    { name: 'Finished workout', pays: `+${F.workout}`, have: p.workout, next: once('workout'), anchor: true },
-    { name: 'Run', pays: `+${F.run}`, have: p.run, next: once('run'), anchor: true },
-    { name: 'Climb', pays: `+${F.climb}`, have: p.climb, next: once('climb'), anchor: true },
-    { name: `Sport, ${F.sportMinutes}+ min`, pays: `+${F.sport}`, have: p.sport, next: once('sport'), anchor: true },
-    { name: 'Quests', pays: `${['S', 'M', 'L'].map(t => `${T[t].xp} XP = ${F.quest[t]}`).join(', ')}. Shrunk = ${F.shrunk}`, have: p.quests, next: Math.max(0, ...open), quest: true },
+    { name: 'Daily trial', pays: `+${F.trial}, shrunk = ${D.TRIAL_RULES.shrunkFuel}. A shield covers it in full`, have: p.trial, next: trial ? trial.shrunk ? D.TRIAL_RULES.shrunkFuel : F.trial : 0, meets: ['trial'] },
+    { name: 'Focus lock', pays: `+${F.quest.M}, and it counts as study`, have: lockHas, next: lock && !lock.done ? worth(lock) : 0, meets: ['study'] },
+    { name: 'Quests', pays: `${['S', 'M', 'L'].map(t => `${T[t].xp} XP = ${F.quest[t]}`).join(', ')}. Shrunk = ${F.shrunk}`, have: p.quests - lockHas, next: Math.max(0, ...open), quest: true },
+    { name: 'Focus sprint', pays: `+${F.sprint}, ${F.sprintCap} max a day. ${F.deepMinutes}+ min counts as study`, have: p.sprint, next: capped('sprint'), meets: ['study'] },
     { name: `Stretch bonus or ${F.coreMinutes} min Core`, pays: `+${F.mobility}, ${F.mobilityCap} max a day`, have: p.mobility, next: capped('mobility') },
-    { name: 'Focus sprint', pays: `+${F.sprint}, ${F.sprintCap} max a day`, have: p.sprint, next: capped('sprint') },
     { name: 'Warmup run', pays: `+${F.warmup}, ${F.warmupCap} max a day`, have: p.warmup, next: capped('warmup') }
-  ].map(r => ({ ...r, lights: !g.ok && r.next > 0 && g.fuel.total + r.next >= g.target && (g.anchor || !!r.anchor) && g.quests + (r.quest ? 1 : 0) >= g.needQuests }));
+  ].map(r => ({ ...r, lights: !g.ok && (r.next > 0 || unmet.some(id => r.meets?.includes(id))) && g.fuel.total + r.next >= g.target && unmet.every(id => r.meets?.includes(id)) && g.quests + (r.quest ? 1 : 0) >= g.needQuests }));
 }
 function fuelModal() {
   const li = (name, sub, value, cls = '') => `<li class="${cls}"><span>${name}<br><span class="small muted">${sub}</span></span><b class="${value ? 'gold' : 'muted'}">${value}</b></li>`;
   openModal({ title: 'CAMPFIRE FUEL', icon: 'camp', color: '#b05a1a', backdrop: true, render: () => {
     const g = E.gate(), state = `<p class="${g.ok ? 'green' : 'amber'}">${g.ok ? E.today().saved ? 'The fire is already lit.' : 'Enough. You can light it now.' : esc(g.msg)}</p>`;
     if (g.mode === 'holiday') return `${state}<p>It is a holiday. Nothing is lost if you skip it. ${g.cursed ? 'To break the curse today, do one class or any movement, plus 2 quests. Shrunk counts.' : 'If you want the save anyway, 2 quests, one shrunk quest, a class or any movement will do.'}</p>`;
-    if (byQuests(g)) return `${state}<ul class="rows">${li('Daily quests', `Any ${g.needQuests} today. Shrunk counts.`, `${g.quests}/${g.needQuests}`)}${g.mode === 'rest' ?
-      li('Something gentle', 'One stretch, 15 min of Core & Stretch, any light activity, or the rest check-in in Next Up.', g.moved ? 'DONE' : 'OPEN') :
-      li('Movement', `A run, a climb or a finished workout.${D.FUEL.weekend.sportCounts ? ` Sport counts from ${D.FUEL.sportMinutes} min.` : ' Warmups and other sports pay XP but do not count here.'}`, g.moved ? 'DONE' : 'OPEN')}</ul>
-      ${g.mode === 'weekend' ? '<p class="small muted">Worn out? Turn on Weekend Rest Mode in Next Up. Movement swaps for something gentle.</p>' : ''}`;
+    const needs = g.reqs.map(r => li(r.tag, esc(r.what[0].toUpperCase() + r.what.slice(1)) + '.', r.ok ? 'DONE' : 'OPEN')).join('');
+    if (byQuests(g)) return `${state}<ul class="rows">${li('Daily quests', `Any ${g.needQuests} today. Shrunk counts.`, `${g.quests}/${g.needQuests}`)}${needs}</ul>
+      ${g.mode === 'weekend' ? '<p class="small muted">Worn out? Turn on Weekend Rest Mode in Next Up. Movement and the trial both step aside for something gentle.</p>' : '<p class="small muted">One stretch, any light activity, or the rest check-in in Next Up.</p>'}`;
     const rows = fuelRows(g);
-    return `${state}<p class="small muted">Small quests alone never light it. Each kind of movement pays once a day.${g.cursed ? ` Cursed days also need ${g.needQuests} quests.` : ''}</p>
+    return `${state}<h3>MUST HAVE TODAY</h3><ul class="rows">${needs}</ul><h3>${Math.min(g.target, g.fuel.total)} / ${g.target} FUEL</h3><p class="small muted">Small quests alone never light it. Each kind of movement pays once a day. No room for the workout or the trial? A Defer Shield covers either one.${g.cursed ? ` Cursed days also need ${g.needQuests} quests.` : ''}</p>
       <ul class="rows fuel-rows">${rows.map(r => `<li class="${r.have ? 'has' : ''}"><span>${r.name}${r.lights ? ' <span class="lights">LIGHTS IT</span>' : ''} <span class="small muted">${r.pays}</span></span><b class="${r.have ? 'gold' : 'muted'}">${r.have || '-'}</b></li>`).join('')}</ul>`;
   } });
+}
+/* The full sentence lives in the HOW? sheet. The button only has room for the headlines. */
+function gateShort(g) {
+  if (g.mode === 'holiday') return esc(g.msg);
+  const need = g.reqs.filter(r => !r.ok).map(r => r.tag), quests = Math.max(0, g.needQuests - g.quests);
+  if (!byQuests(g) && g.fuel.total < g.target) need.push(`${g.target - g.fuel.total} FUEL`);
+  if (quests) need.push(`${quests} QUEST${quests === 1 ? '' : 'S'}`);
+  return 'NEEDS ' + need.join(' + ');
 }
 function saveHtml() {
   const day = E.today(), h = H(), g = E.gate(), p = E.previewSave();
   let label, sub, cls = '';
-  if (!day.saved) { label = 'LIGHT CAMPFIRE<small>'; sub = g.ok ? `SAVE DAY: ${h.loose} XP x ${fmtX(p.mult)}` : esc(g.msg); cls = g.ok ? 'ready' : ''; }
+  if (!day.saved) { label = 'LIGHT CAMPFIRE<small>'; sub = g.ok ? `SAVE DAY: ${h.loose} XP x ${fmtX(p.mult)}` : gateShort(g); cls = g.ok ? 'ready' : ''; }
   else if (h.loose) { label = 'STOKE THE FIRE<small>'; sub = `BANK ${h.loose} MORE XP`; cls = 'ready'; }
   else { label = 'DAY SAVED<small>'; sub = 'You can stop here. See the recap.'; }
   return `<div class="savebar">${day.saved ? '' : fuelBar(g)}<button class="btn block fire ${day.saved && !h.loose ? 'good' : 'primary'} ${cls}" id="btn-save" data-act="save"${!day.saved && !g.ok ? ' aria-disabled="true"' : ''}>${img('camp', 32)}<span>${label}${sub}</small></span></button></div>`;
@@ -1615,8 +2128,8 @@ function weekendHtml({ time, targets, resting, anchor, current }, expanded) {
   return `<div class="rhythm">
     ${nudge ? `<span class="${anchor ? 'cyan' : 'amber'}">${nudge}</span>` : ''}${target}
     ${expanded ? '' : rhythmLinks(current?.action)}
-    <button class="switch" data-act="weekend-rest" role="switch" aria-checked="${resting}"><span class="tog"></span>Weekend Rest Mode</button>
-    ${resting ? `<span class="cyan">Today only. Skipping costs nothing. To save anyway: your quests plus one gentle thing.</span>
+    <button class="switch" data-act="weekend-rest" role="switch" aria-checked="${resting}"><span class="tog"></span><span class="grow">Weekend Rest Mode${!resting && E.restCostsShield() ? '<br><span class="small muted">Second rest day this weekend: costs 1 Defer Shield</span>' : ''}</span></button>
+    ${resting ? `<span class="cyan">Today only. Skipping costs nothing. To save anyway: your quests plus one gentle thing. One rest day a weekend is free.</span>
       ${E.today().saved || E.today().weekendRest.checkIn ? '' : '<button class="btn rhythm-link" data-act="rest-checkin">REST CHECK-IN</button>'}` : ''}</div>`;
 }
 function compassHtml() {
@@ -1641,15 +2154,16 @@ function compassHtml() {
     </button>${weekend ? weekendHtml(compass, expanded) : ''}${expanded ? `<ol class="route">${timeline.join('')}</ol><p class="muted small">Just suggestions. Ignore me whenever.</p>` : ''}`;
 }
 RENDER.camp = () => {
-  const day = E.today(), now = phaseNow(), w = E.weekOf();
+  const daily = E.today().quests.filter(q => !q.trial), now = phaseNow(), w = E.weekOf();
   return `<div class="desktop-group camp-side"><div class="desktop-group camp-scroll"><div class="camp-top"><div class="scene ${H().cursed ? 'cursed-sky' : ''}" id="scene-slot">
     <div class="scene-head"><span>${nice(S().lastDay)}</span><button data-act="teleport" aria-label="Floor Teleport, floor ${S().tower.floor}">FLR ${S().tower.floor}</button>
-    <span class="amber">${w === 0 ? 'TRAINING CAMP' : w === 11 ? 'FINALS' : w === 12 ? 'OFF-SEASON' : 'WEEK ' + w}</span></div></div>${bossHtml()}${pillsHtml()}</div></div>
+    <span class="amber">${w === 0 ? 'TRAINING CAMP' : w === 11 ? 'FINALS' : w === 12 ? 'OFF-SEASON' : 'WEEK ' + w}</span></div></div>${bossHtml()}</div>${pillsHtml()}</div>
     <div id="compass" class="panel">${compassHtml()}</div>${saveHtml()}</div><div class="desktop-group camp-tasks">${alertsHtml()}
     <button class="btn block" data-act="activity">+ LOG ACTIVITY</button>
-    <div class="section"><h2>${img('star', 24)}DAILY QUESTS<span class="end">${day.quests.filter(q => q.done).length}/${day.quests.length}</span></h2>
+    ${trialsHtml()}
+    <div class="section"><h2>${img('star', 24)}DAILY QUESTS<span class="end">${daily.filter(q => q.done).length}/${daily.length}</span></h2>
     ${D.PHASES.map(p => {
-      const qs = day.quests.filter(q => q.phase === p.id), shut = UI.shut[p.id];
+      const qs = daily.filter(q => q.phase === p.id), shut = UI.shut[p.id];
       return `<div class="phase"><button class="phase-h ${p.id === now ? 'now' : ''}" id="ph-${p.id}" data-act="phase" data-v="${p.id}" aria-expanded="${!shut}">${img(p.icon, 20)}${p.name}${p.id === now ? ' (NOW)' : ''}<span class="n">${qs.filter(q => q.done).length}/${qs.length} ${shut ? '+' : '-'}</span></button>${shut ? '' : qs.map(questHtml).join('') || '<p class="muted">Nothing here today. Enjoy that.</p>'}</div>`;
     }).join('')}${addHtml()}</div>${learnHtml()}${timerHtml()}</div>`;
 };
@@ -1743,6 +2257,22 @@ function liftImprovement(x, e, prev) {
   const change = setDelta(old, now, /plank/i.test(name));
   return change.startsWith('+') && !/^Assisted/.test(name) ? 'NEW BEST! ' + change : '';
 }
+const odLive = x => x.od?.d === S().lastDay && (!x.done || x.done === S().lastDay) ? x.od : null;
+function overdriveAlert(x) {
+  const od = odLive(x); if (!od) return '';
+  const mod = D.OVERDRIVE.mods[od.mod];
+  return `<div class="system od-alert" role="note">${img('skull', 32)}<div class="grow"><h3>SYSTEM ALERT: OVERDRIVE</h3><p><b>${esc(selectedLift(od.e, x).name)}</b> got hit. ${mod.name}.</p><p class="small">${mod.note} Clearing it pays +${xpOf(D.REWARD.overdrive.xp)} XP. Skipping it costs nothing.</p></div></div>`;
+}
+function recoveryCard(x, w, id) {
+  const od = odLive(x); if (!od) return '';
+  const group = E.groupOf(x.swaps[od.e] || D.EXERCISES[od.e].name, od.e), check = E.today().recovery[`W${w}-${id}`]?.check;
+  const moves = D.RECOVERY[group] || D.RECOVERY.core, ticked = x.sets[od.e].some(Boolean);
+  const pick = (v, text) => `<button class="btn ${check === v ? 'on' : ''}" id="recovery-${v}" data-act="recovery" data-s="${id}" data-v="${v}" aria-pressed="${check === v}"${ticked ? '' : ' aria-disabled="true"'}>${text}</button>`;
+  return `<details class="recovery well"${$('.recovery')?.open ? ' open' : ''}><summary>POST-OVERDRIVE RECOVERY <span>${check === 'pain' ? 'DIALED BACK' : check ? 'READY' : '2 MIN'}</span></summary>
+    <ul class="rows">${moves.map(([name, time]) => `<li><span>${esc(name)}</span><b class="cyan">${time}</b></li>`).join('')}</ul><p class="small">${D.RECOVERY.fuel}</p>
+    <h3>HOW DOES IT FEEL?</h3><div class="checkin">${pick('ready', 'Normal soreness — ready')}${pick('pain', 'Sharp joint pain — dial back')}</div>
+    <p class="small muted">${check === 'pain' ? `Noted. That area gets ${D.TRIAL_RULES.painDays} days off from trials and Overdrives, and its tier steps back one. If it still hurts next week, get it looked at.` : check ? 'Good. Progression stays on.' : ticked ? 'Be honest. Sharp pain is not something to push through.' : 'Check in after your first set of it.'}</p></details>`;
+}
 function splitCard(s, w) {
   const p = D.PLAN[w - 1], history = E.liftHistory();
   const legacy = ['A', 'B', 'C'].filter(k => Object.values(S().sessions[`W${w}-${k}`]?.sets || {}).some(a => a.some(Boolean)));
@@ -1750,8 +2280,9 @@ function splitCard(s, w) {
   const x = E.session(w, id), ready = E.sessionReady(w, id);
   const texts = { push: `${p.pushText} / goal 30`, pull: `${p.pullText} / goal 10 strict`, ohp: `15 lb, 3 x ${p.ohp[0]}`, plank: p.plank + ' seconds' };
   const gym = s.id !== 'H';
-  const order = E.exerciseOrder(id, x), lifts = order.map(e => selectedLift(e, x));
-  return `<article class="panel form"><div class="row">${img(x.done ? 'trophy' : 'dumbbell', 32)}<div class="grow"><h3 class="${x.done ? 'green' : 'amber'}">${s.name} ${nextBadge(s)}</h3><p>${s.focus} / ${gym ? x.legacy ? '40-50' : '35–40' : '20'} min</p>
+  const order = E.exerciseOrder(id, x), lifts = order.map(e => selectedLift(e, x)), od = odLive(x);
+  const pay = D.REWARD.workout, extra = od?.ok && !x.done ? D.REWARD.overdrive : { xp: 0, dmg: 0, gold: 0 };
+  return `${overdriveAlert(x)}<article class="panel form"><div class="row">${img(x.done ? 'trophy' : 'dumbbell', 32)}<div class="grow"><h3 class="${x.done ? 'green' : 'amber'}">${s.name} ${nextBadge(s)}</h3><p>${s.focus} / ${gym ? x.legacy ? '40-50' : '35–40' : '20'} min</p>
     <p class="muted small">${lastSplit(s)}</p></div></div>
     ${muscleGuide(lifts)}
     ${x.legacy ? '<p class="amber small">v1.1 session / original sets preserved. The next session uses two hard sets.</p>' : gym ? `<details class="warmup well"><summary>2 HARD SETS · 0–1 RIR</summary>
@@ -1768,22 +2299,24 @@ function splitCard(s, w) {
       const lead = gym && !x.legacy && (e === 'push' || e === 'pull');
       const hint = e === 'drop' && rows.length === 1 ? 'No rest: Close-grip or diamond → regular → hands-elevated push-ups. Log total reps.' :
         e === 'extension' ? 'Optional: drop the weight on the last set.' : '';
-      return `<div class="ex well">${optional ? `<span class="optional">OPTIONAL / ${e === 'face' ? 'SHOULDER HEALTH' : 'FINISHER'}</span>` : lead ? '<span class="optional">FRESH LEAD-IN</span>' : ''}<div class="row">
-        <button class="lift-name grow" data-act="expand" ${attrs} aria-expanded="${open}"><span class="head">${open ? '-' : '+'} ${esc(name)}</span><br>${texts[e] || liftCue(e, rows, units, x.legacy)} <span class="cyan">${x.sets[e].filter(Boolean).length}/${rows.length}</span></button>
+      const hit = od?.e === e, mod = hit && D.OVERDRIVE.mods[od.mod];
+      const plan = hit && ['reps', 'set', 'backoff'].includes(od.mod) && rows.length > 1 ? rows.map(r => setLabel(e, r)).join(' / ') : texts[e] || liftCue(e, rows, units, x.legacy);
+      return `<div class="ex well ${hit ? 'hit' : ''}">${hit ? `<span class="od-tag">OVERDRIVE / ${mod.name}</span>` : ''}${optional ? `<span class="optional">OPTIONAL / ${e === 'face' ? 'SHOULDER HEALTH' : 'FINISHER'}</span>` : lead ? '<span class="optional">FRESH LEAD-IN</span>' : ''}<div class="row">
+        <button class="lift-name grow" data-act="expand" ${attrs} aria-expanded="${open}"><span class="head">${open ? '-' : '+'} ${esc(name)}</span><br>${plan} <span class="cyan">${x.sets[e].filter(Boolean).length}/${rows.length}</span></button>
         <button class="help" id="guide-${id}-${e}" data-act="guide" ${attrs} aria-haspopup="dialog" aria-label="How to do ${esc(name)}">?</button>
         <button class="check" data-act="ex" ${attrs} aria-pressed="${all}" aria-label="${esc(name)} complete"${x.done ? ' disabled' : ''}><i></i></button></div>
         ${musclePills(muscles)}<p class="lift-cue">${esc(cue)}</p>
-        ${hint ? `<p class="small muted">${hint}</p>` : ''}
+        ${hint ? `<p class="small muted">${hint}</p>` : ''}${hit ? `<p class="small amber">${mod.note}</p>` : ''}
         <div class="row"><button class="btn primary grow" data-act="expand" ${attrs} aria-expanded="${open}">${x.done ? 'VIEW SETS' : 'LOG WT'} ${open ? '−' : '+'}</button>
         ${x.done ? '' : `<button class="btn" data-act="swap" ${attrs}>SWAP</button>`}</div>
         ${open ? `<p class="small">Set / lb <span class="cyan">(${weightTag(x.swaps[e] || ex.name)})</span> × ${units}${prev?.max ? ` / best ${prev.max} lb e1RM` : ''}</p>
           <span class="lift-best small green" aria-live="polite">${liftImprovement(x, e, prev)}</span>${rows.map((r, i) => {
           const field = (k, ghost) => `<input class="in" id="actual-${id}-${e}-${i}-${k}" data-in="actual" ${attrs} data-i="${i}" data-f="${k}" aria-label="Set ${i + 1} ${k === 'lb' ? k : units}" type="number" inputmode="${k === 'lb' ? 'decimal' : 'numeric'}" min="${k === 'lb' ? 0 : 1}" max="${k === 'lb' ? 5000 : 9999}" step="${k === 'lb' ? 'any' : 1}" value="${x.actual[e][i][k] ?? ''}" placeholder="${prev?.last[i]?.[k] ?? ghost}" ${x.done ? 'disabled' : ''}>`;
           return `<div class="set-row"><span>${i + 1}</span>${field('lb', e === 'ohp' && name === ex.name ? 15 : 'lb')} x ${field('reps', ex.target ? units : setLabel(e, r))}<button class="check" data-act="set" ${attrs} data-i="${i}" aria-pressed="${x.sets[e][i]}" aria-label="Set ${i + 1} complete"${x.done ? ' disabled' : ''}><i></i></button></div>`;
-        }).join('')}` : ''}</div>`;
+        }).join('')}` : ''}${hit ? `<button class="btn block od-clear ${od.ok ? 'on' : all && !x.done ? 'primary' : ''}" id="od-clear" data-act="overdrive" data-s="${id}" aria-pressed="${od.ok}"${x.done || !all ? ' aria-disabled="true"' : ''}>${od.ok ? 'OVERDRIVE CLEARED' : x.done ? 'OVERDRIVE SKIPPED' : all ? 'I CLEARED THE OVERDRIVE' : 'FINISH ITS SETS TO CLEAR'}</button>` : ''}</div>${hit ? recoveryCard(x, w, id) : ''}`;
     }).join('')}
     ${stretchHtml(w, id)}
-    ${x.done ? `<button class="btn block" data-act="repeat" data-s="${id}">${x.done === S().lastDay ? 'DONE TODAY' : 'RUN IT AGAIN'}</button>` : `<button class="btn block big ${ready ? 'primary' : ''}" data-act="finish" data-s="${id}" aria-disabled="${!ready}">FINISH SESSION</button><p class="small amber">Guaranteed CRIT / +${xpOf(55)} XP / 50 DMG / 12 G</p>`}</article>`;
+    ${x.done ? `<button class="btn block" data-act="repeat" data-s="${id}">${x.done === S().lastDay ? 'DONE TODAY' : 'RUN IT AGAIN'}</button>` : `<button class="btn block big ${ready ? 'primary' : ''}" data-act="finish" data-s="${id}" aria-disabled="${!ready}">FINISH SESSION</button><p class="small amber">Guaranteed CRIT / +${xpOf(pay.xp) + (extra.xp && xpOf(extra.xp))} XP / ${pay.dmg + extra.dmg} DMG / ${pay.gold + extra.gold} G</p>`}</article>`;
 }
 function guideModal(s, e) {
   const x = E.session(trainWeek(), s), ex = D.EXERCISES[e], lift = selectedLift(e, x);
@@ -1832,7 +2365,7 @@ function activityModal(kind) {
     ${climb ? '' : `<label class="f">MINUTES ${run ? '(OPTIONAL)' : '(15 MINIMUM, 20+ FOR FUEL)'}<input id="minutes" class="in" inputmode="numeric" type="number" min="${run ? 0 : 15}" max="1440"></label>`}
     ${toggle('friends', 'With friends', false)}${toggle('count-bingo', 'Count toward Bingo', true)}
     <label class="f">NOTE (OPTIONAL)<input id="activity-note" class="in" maxlength="200"></label>
-    <p class="small muted">${run ? '2 paid warmups / day. First full run pays 25 XP, extras 10 XP.' : climb ? 'First climb pays 30 XP each day.' : 'Up to 45 XP each for your first two sports today.'}</p>
+    <p class="small muted">${run ? `2 paid warmups / day. First full run pays ${xpOf(D.REWARD.run.xp)} XP, extras ${xpOf(D.REWARD.extraRun)} XP.` : climb ? `First climb pays ${xpOf(D.REWARD.climb.xp)} XP each day.` : `Up to ${xpOf(D.REWARD.sport.max)} XP each for your first two sports today.`}</p>
     <button class="btn good big" data-act="log-activity">LOG ACTIVITY</button>` });
   const type = () => $('#activity-type .on').dataset.v;
   m.update = () => {
@@ -1869,7 +2402,7 @@ RENDER.train = () => {
     <div class="two splits">${D.SESSIONS.map((s, i) => `<button class="btn ${i === UI.card ? 'on' : ''}" data-act="split" data-v="${i}" aria-pressed="${i === UI.card}">${s.name}${nextBadge(s)}</button>`).join('')}</div>
     ${splitCard(D.SESSIONS[UI.card], w)}</div>${restHtml(D.SESSIONS[UI.card].id === 'H')}
     <div class="section"><h2>${img('crown', 24)}MAX-REP TEST</h2><div class="panel form"><div class="two">${['push', 'pull'].map(k => `<div class="form"><div><h3>${D.EXERCISES[k].name}</h3><p class="small muted">Best: <span class="gold">${E.bestPR(k)}</span></p></div><input class="in" id="pr-${k}" type="number" inputmode="numeric" min="1" max="999" placeholder="Reps" aria-label="${D.EXERCISES[k].name} reps"><button class="btn primary" data-act="pr" data-v="${k}">LOG</button></div>`).join('')}</div>
-      ${prs.length ? `<ul class="rows">${prs.map((x, i) => `<li><span>${nice(x.d)}: ${D.EXERCISES[x.k].name.toLowerCase()}</span><b class="${x.pr ? 'gold' : ''}">${x.r}${x.pr ? ' PR' : ''}</b>${!i && x.d === S().lastDay && (!x.award || !x.award.banked) ? '<button class="btn" data-act="pr-undo">UNDO</button>' : ''}</li>`).join('')}</ul>` : '<p class="small muted">Baseline is 12 push-ups and 3 pull-ups. A new best pays +120 XP.</p>'}</div></div>`;
+      ${prs.length ? `<ul class="rows">${prs.map((x, i) => `<li><span>${nice(x.d)}: ${D.EXERCISES[x.k].name.toLowerCase()}</span><b class="${x.pr ? 'gold' : ''}">${x.r}${x.pr ? ' PR' : ''}</b>${!i && x.d === S().lastDay && (!x.award || !x.award.banked) ? '<button class="btn" data-act="pr-undo">UNDO</button>' : ''}</li>`).join('')}</ul>` : `<p class="small muted">Baseline is ${S().settings.maxes.push} push-ups and ${S().settings.maxes.pull} pull-ups. A new best pays +${xpOf(D.REWARD.pr.xp)} XP.</p>`}</div></div>`;
 };
 
 /* ---------- BINGO ---------- */
@@ -1904,7 +2437,7 @@ function tileModal(i) {
     if (t.type === 'once') body = `<button class="btn big block ${done ? '' : 'good'}" data-act="tile-once" data-v="${i}">${done ? 'MARK NOT DONE' : 'MARK COMPLETE'}</button>`;
     if (t.type === 'count') body = `<div class="hpbar"><i style="width:calc((100% - 6px)*${Math.min(1, t.count / t.target)});background:var(--green)"></i><span>${t.count} / ${t.target}</span></div><div class="btns"><button class="btn big" data-act="tile-n" data-v="${i}" data-n="-1"${t.count ? '' : ' aria-disabled="true"'}>-1</button><button class="btn big good" data-act="tile-n" data-v="${i}" data-n="1">+1</button></div>`;
     if (t.type === 'project') body = `<div class="form">${t.subs.map((x, j) => `<div class="row"><button class="check" data-act="sub" data-v="${i}" data-j="${j}" aria-pressed="${x.d}" aria-label="${esc(x.t || 'Step')} done"><i></i></button><input class="in grow" id="sub-${j}" data-in="sub" data-v="${i}" data-j="${j}" maxlength="100" value="${esc(x.t)}" aria-label="Step ${j + 1}"><button class="btn sq" data-act="sub-del" data-v="${i}" data-j="${j}" aria-label="Remove step">X</button></div>`).join('')}${t.subs.length < 20 ? `<button class="btn block" data-act="sub-add" data-v="${i}">+ ADD STEP</button>` : ''}</div>`;
-    return `<p style="font-size:25px;line-height:1.05">${esc(t.title)}</p>${done ? '<p class="green head" style="font-size:14px">COMPLETE</p>' : `<p class="muted small">${t.paid ? 'Reward already paid.' : 'Pays +100 XP and +50 gold. A line pays +300 XP and +150 gold.'}</p>`}${body}${starBtn}<button class="btn block" data-act="tile-edit">EDIT TILE</button>`;
+    return `<p style="font-size:25px;line-height:1.05">${esc(t.title)}</p>${done ? '<p class="green head" style="font-size:14px">COMPLETE</p>' : `<p class="muted small">${t.paid ? 'Reward already paid.' : `Pays +${D.REWARD.tile.xp} XP and +${D.REWARD.tile.gold} gold. A line pays +${D.REWARD.line.xp} XP and +${D.REWARD.line.gold} gold.`}</p>`}${body}${starBtn}<button class="btn block" data-act="tile-edit">EDIT TILE</button>`;
   } });
   m.toggleEdit = () => { if (edit) { restoreText(tile(i)); E.save(); } edit = !edit; m.refresh(); };
 }
@@ -2078,8 +2611,13 @@ function bossShelf() {
 }
 function shrineShop() {
   const category = UI.category || 'ALL';
+  const have = E.feats(), owned = D.COSMETICS.filter(it => S().shop.owned.includes(it.id)).length;
   const row = it => {
     const st = E.shopState(it);
+    if (it.feat && !st.owned) {
+      const { kind, goal, hint } = it.feat, progress = kind === 'rank' ? levelRank(H().level)[0] : `${Math.min(goal, have[kind])}/${goal}`;
+      return `<div class="panel it locked-feat">${img(it.icon, 40)}<div class="grow"><h3>${esc(it.name)}</h3><span class="feat-hint">FEAT: ${esc(hint)}</span><p class="small muted">${it.desc}</p></div><span class="feat-n" aria-label="Locked, ${progress}">${img('lock', 16)}${progress}</span></div>`;
+    }
     const slot = it.category === 'LIFE' ? 'Wildlife' : it.slot === 'props' ? 'Props · 2 slots' : it.slot;
     return `<div class="panel it">${img(it.icon, 40)}<div class="grow"><h3>${esc(it.name)}</h3>
       ${slot ? `<span class="head small cyan">${slot}</span>` : ''}<p class="small muted">${it.desc}</p></div>
@@ -2087,20 +2625,39 @@ function shrineShop() {
   };
   return `<h2>${img('lantern', 24)}SHRINE SHOP<span class="end gold">${H().gold} G</span></h2>
     <div class="shop">${D.SHOP.filter(it => !it.slot).map(row).join('')}</div>
-    <h2>${img('tent', 24)}SANCTUARY<span class="end cyan">${S().shop.owned.length} / ${D.COSMETICS.length} OWNED</span></h2>
-    <div class="chips">${['ALL','FLAMES','CAMP','LIFE','PETS','PROPS'].map(c => `<button class="btn ${category === c ? 'on' : ''}" data-act="category" data-v="${c}" aria-pressed="${category === c}">${c}</button>`).join('')}</div>
-    <div class="shop">${D.COSMETICS.filter(it => category === 'ALL' || it.category === category).map(row).join('')}</div>`;
+    <h2>${img('tent', 24)}SANCTUARY<span class="end cyan">${owned} / ${D.COSMETICS.length} OWNED</span></h2>
+    <div class="chips">${['ALL', ...new Set(D.COSMETICS.map(it => it.category))].map(c => `<button class="btn ${category === c ? 'on' : ''}" data-act="category" data-v="${c}" aria-pressed="${category === c}">${c}</button>`).join('')}</div>
+    ${[false, true].map(feat => {
+      const items = D.COSMETICS.filter(it => !!it.feat === feat && (category === 'ALL' || it.category === category));
+      return items.length ? `<h3 class="shelf-h">${feat ? 'SYSTEM DROPS <span class="small muted">Earned, never sold</span>' : 'GOLD SHOP'}</h3><div class="shop">${items.map(row).join('')}</div>` : '';
+    }).join('')}`;
+}
+function sRankHtml() {
+  const rows = E.sProgress(), show = (r, n) => r.id === 'xp' ? n.toLocaleString('en-US') : n + (r.unit || '');
+  return `<ul class="rows s-rank">${rows.map(r => `<li class="${r.ok ? 'has' : ''}"><span>${img(r.ok ? 'star' : 'lock', 16)}${r.label}</span><b class="${r.ok ? 'green' : r.max ? 'red' : 'muted'}">${show(r, r.have)} / ${r.max ? 'max ' : ''}${show(r, r.need)}</b></li>`).join('')}</ul>
+    <p class="small muted">${rows.every(r => r.ok) ? 'Every gate is open. That is S-Rank.' : 'XP alone stops at A-Rank. S needs every line here.'}</p>`;
+}
+const tierAmount = (f, tier) => `${E.amount(f.base + tier * f.step, f.unit)}${f.unit === 'sec' ? ' of hold' : ' reps'}`;
+function tiersHtml() {
+  const h = H();
+  return `<ul class="rows tier-list">${Object.entries(D.FAMILIES).map(([k, f]) => {
+    const tier = h.familyTier[k] || 0, wins = h.familyWins[k] || 0;
+    return `<li><span>${f.label}<br><span class="small muted">Tier ${tier}, ${tierAmount(f, tier)} a day</span></span><span class="wins" role="img" aria-label="${wins} of ${f.wins} clean wins">${Array.from({ length: f.wins }, (_, i) => `<i class="${i < wins ? 'on' : ''}"></i>`).join('')}</span></li>`;
+  }).join('')}</ul>`;
 }
 RENDER.stats = () => {
   const h = H(), saved = Object.values(S().days).filter(d => d.recap).sort((a, b) => a.d < b.d ? 1 : -1);
   const aura = S().prs.some(p => p.pr) || S().workoutLog.some(w => w.lifts.some(l => l.pr));
   return `<div class="desktop-group pedestal"><div class="section"><h2>${img('crown', 24)}CHARACTER SHEET</h2>
     <div class="panel row portrait ${h.cursed ? 'alarm' : ''}"><canvas id="character" width="36" height="36"></canvas>
-    <div class="grow"><h3 class="cyan">LV ${h.level}<br>${E.rank(h.level)}</h3><p>${h.hp}/100 HP${h.cursed ? ' / CURSED' : ''}</p>
+    <div class="grow"><h3 class="cyan">LV ${h.level}<br>${levelRank(h.level)}</h3><p>${h.hp}/100 HP${h.cursed ? ' / CURSED' : ''}</p>
     <p class="small">Push ${E.bestPR('push')} / Pull ${E.bestPR('pull')}</p>${aura ? '<h3 class="gold">STRENGTH AURA</h3>' : ''}</div></div>
     <button class="btn" data-act="ranks">VIEW RANKS</button></div>
     <div class="kpis"><div class="well"><b>${h.saves}</b>SAVED DAYS</div><div class="well"><b>${h.best}</b>BEST STREAK</div><div class="well"><b>${h.life}</b>TOTAL XP</div></div>
-    </div><div class="desktop-group metrics">${movementStats()}
+    <div class="section" id="s-rank"><h2>${img('crown', 24)}S-RANK GATE</h2><div class="panel form">${sRankHtml()}</div></div>
+    <div class="section"><h2>${img('moon', 24)}FEAT COUNTS</h2><div class="kpis feats">${[['overdrives', 'OVERDRIVES'], ['redGates', 'RED GATES'], ['bosses', 'FLOOR BOSSES'], ['curfew', 'BEST CURFEW']].map(([k, n]) => `<div class="well"><b>${E.feats()[k]}</b>${n}</div>`).join('')}</div></div>
+    </div><div class="desktop-group metrics">
+    <div class="section"><h2>${img('dumbbell', 24)}TRIAL TIERS</h2><div class="panel form">${tiersHtml()}<button class="btn" data-act="calibrate">CALIBRATE</button></div></div>${movementStats()}
     <div class="section"><h2>${img('camp', 24)}LAST 28 DAYS</h2><div class="panel form">${heatmap()}</div></div>
     <div class="section"><h2>${img('dumbbell', 24)}PUSH-UP MAX</h2><div class="panel">${lineChart('push', '#ff6229')}</div></div>
     <div class="section"><h2>${img('pullbar', 24)}PULL-UP MAX</h2><div class="panel">${lineChart('pull', '#2de2e6')}</div></div>
@@ -2122,7 +2679,7 @@ async function saveDay(el) {
     const deferred = day.quests.filter(q => q.core && q.deferred).length;
     const left = day.quests.filter(q => q.core && !q.done && !q.deferred).length + D.CLASSES.filter(c => E.scheduled(c.id) && !day.learn[c.id].done).length;
     if (!day.cut && (left || deferred)) {
-      const go = await ask('LIGHT IT NOW?', `${plural(left, 'daily task')} unfinished. ${plural(deferred, 'daily quest')} deferred to tomorrow. Saving now skips today's full-clear bonus (+60 XP, +30 gold, +15 HP).`, 'LIGHT THE FIRE', { no: 'KEEP GOING', icon: 'camp' });
+      const go = await ask('LIGHT IT NOW?', `${plural(left, 'daily task')} unfinished. ${plural(deferred, 'daily quest')} deferred to tomorrow. Saving now skips today's full-clear bonus (+${D.REWARD.fullClear.xp} XP, +${D.REWARD.fullClear.gold} gold, +${D.REWARD.fullClear.hp} HP).`, 'LIGHT THE FIRE', { no: 'KEEP GOING', icon: 'camp' });
       if (!go) return;
     }
   }
@@ -2150,7 +2707,7 @@ function levelBanner(from, to) {
   const got = []; for (let l = from + 1; l <= to; l++) if (D.UNLOCKS[l]) got.push(D.UNLOCKS[l]);
   // A level won back after going Hollow has no second chest.
   const chests = H().pendingChests.filter(l => l > from && l <= to).length;
-  return banner('LEVEL UP!', `Level ${to} ${E.rank(to)}${got.length ? `. New in camp: ${got.join(', ').toLowerCase()}` : ''}.${chests ? ` ${chests > 1 ? chests + ' chests' : 'A chest'} waiting in camp.` : ''}`, { icon: 'crown', sound: 'level', buzz: [30, 30, 30, 30, 100] });
+  return banner('LEVEL UP!', `Level ${to} ${levelRank(to)}${got.length ? `. New in camp: ${got.join(', ').toLowerCase()}` : ''}.${chests ? ` ${chests > 1 ? chests + ' chests' : 'A chest'} waiting in camp.` : ''}`, { icon: 'crown', sound: 'level', buzz: [30, 30, 30, 30, 100] });
 }
 function recap(r) {
   const day = E.today(), rc = day.recap, c = E.counts(), row = (a, b, cls = '') => `<li><span>${a}</span><b class="${cls}">${b}</b></li>`;
@@ -2166,7 +2723,7 @@ function recap(r) {
       if (r.uncursed) rows.push(row('Curse', 'LIFTED', 'green'));
       if (r.trial && !r.relit) rows.push(row('Redemption trial', `${r.trial}/2`, 'red'));
     } else rows.push(row('XP banked', '+' + rc.banked, 'cyan'), row('Flame multiplier', fmtX(rc.mult)));
-    rows.push(row('Quests, classes, workouts', `${c.quests + c.shrunk}, ${c.learn}, ${c.workouts}`), row('Boss damage today', day.dmg, 'red'), row('Streak', plural(H().streak, 'day'), 'amber'), row('Level', H().level), row('HP', `${H().hp}/100`));
+    rows.push(row('Days without a shrink', `${H().cleanNoShrinkStreak} / ${D.PASSES.forgeDays}`, 'violet'), row('Quests, classes, workouts', `${c.quests + c.shrunk}, ${c.learn}, ${c.workouts}`), row('Boss damage today', day.dmg, 'red'), row('Streak', plural(H().streak, 'day'), 'amber'), row('Level', H().level), row('HP', `${H().hp}/100`));
     return `<div class="scene" id="recap-scene"></div><p class="stamp">SAVED</p><ul class="rows">${rows.join('')}</ul><div class="well" style="padding:12px"><h3 class="amber">FIRST UP TOMORROW</h3><p>${esc(E.tomorrowFirst())}</p></div>${H().pendingChests.length ? `<button class="btn block" id="recap-chest" data-act="chest">${img('chest', 24)}OPEN ${plural(H().pendingChests.length, 'CHEST').toUpperCase()}</button>` : ''}<button class="btn primary big block" data-act="bed">HEAD TO BED</button><p class="muted small" style="text-align:center">That's today closed. You don't owe it anything else.</p>`;
   } });
   m.after = () => { const s = $('#recap-scene', m.el); s.append(cv); X.Diorama.attach(cv); };
@@ -2184,8 +2741,8 @@ function chestModal() {
     if (!got) return `<div class="chest-box"><button class="chest-art" data-act="chest-open" aria-label="Open the level ${level} chest">${img('chest', 128)}</button></div>
       <p class="head amber" style="text-align:center">LEVEL ${level}</p><button class="btn primary big block" id="chest-go" data-act="chest-open">OPEN IT</button>`;
     return `<div class="chest-box open">${img('chestOpen', 128)}</div><p class="chest-line" role="status">${esc(line)}</p>
-      <ul class="rows">${row('Gold', '+' + got.base, 'gold')}${got.hp ? row('Healed', `+${got.hp} HP`, 'green') : ''}${got.extra ? row('Defer Shield', '+1', 'cyan') : ''}${got.wards ? row('Soul Ward', '+1', 'violet') : ''}
-      ${got.overflow.map(k => row(`${k === 'extra' ? 'Shields' : 'Wards'} already full`, `+${D.CHEST.overflow[k]} G`, 'gold')).join('')}</ul>
+      <ul class="rows">${row('Gold', '+' + got.base, 'gold')}${got.hp ? row('Healed', `+${got.hp} HP`, 'green') : ''}${got.shield ? row('Defer Shield', '+1', 'cyan') : ''}${got.wards ? row('Soul Ward', '+1', 'violet') : ''}
+      ${got.overflow.map(k => row(`${k === 'shield' ? 'Shields' : 'Wards'} already full`, `+${D.CHEST.overflow[k]} G`, 'gold')).join('')}</ul>
       <button class="btn primary big block" id="chest-go" data-act="${left ? 'chest-next' : 'close'}">${left ? `NEXT CHEST (${left} LEFT)` : 'NICE'}</button>`;
   } });
   m.el.classList.add('chest-modal');
@@ -2211,17 +2768,17 @@ function bedtime() {
   const m = openModal({ title: 'NIGHTFALL', closable: false, onClose: () => A.ambience(false), render: () => `
     <canvas width="192" height="112" aria-label="The hero rests beside glowing coals"></canvas>
     <div class="rest-card"><p class="rest-line">${esc(line)}</p><h3>RESTING · HP RECOVERING</h3><p class="muted small">Tomorrow: ${esc(E.tomorrowFirst())}</p>
-    <button class="text-btn" data-act="wake">Wake / Back to Camp</button></div>` });
+    ${!E.curfew().entry && ['open', 'warn'].includes(E.curfew().phase) ? '<button class="btn primary" id="bed-out" data-act="curfew-log" data-v="hit">LIGHTS OUT NOW</button>' : ''}<button class="text-btn" data-act="wake">Wake / Back to Camp</button></div>` });
   m.el.classList.add('nightfall');
   m.draw = (ms, reduced) => {
     const elapsed = (ms - start) / 1000, progress = reduced ? 1 : Math.min(1, elapsed / 3.6);
-    X.drawNight($('canvas', m.el), H().level, progress, reduced ? 0 : elapsed);
+    X.drawNight($('canvas', m.el), E.rankLevel(), progress, reduced ? 0 : elapsed);
     if (progress === 1) m.el.classList.add('resting');
   };
   A.ambience(S().settings.ambient);
 }
 function penaltyZone(html) {
-  const way = E.gate().mode === 'holiday' ? 'one class or any movement, plus 2 quests' : `${D.FUEL.target} fuel, one class or real movement, 2 quests`;
+  const g = E.gate(), way = g.mode === 'holiday' ? 'one class or any movement, plus 2 quests' : [...g.reqs.map(r => r.what), `${g.target} fuel`, plural(D.FUEL.cursedQuests, 'quest')].join(' + ');
   const m = openModal({ title: 'PENALTY ZONE', icon: 'skull', closable: false, render: () => `
     <canvas class="desert" width="192" height="112" aria-label="Giant Desert Centipede"></canvas>
     <div class="system alarm form"><h3>PENALTY QUEST: SURVIVE</h3>${html}
@@ -2235,13 +2792,13 @@ function penaltyZone(html) {
 function heroPreview(preview = false) {
   const ranks = D.RANKS.slice().reverse();
   const m = openModal({ title: 'HERO RANKS', render: () => `<div class="ranks">${ranks.map(([level, name], i) => {
-    const locked = level > H().level;
+    const locked = level > E.rankLevel(), gated = locked && level <= H().level;
     return `<div class="well"><canvas class="${locked && !preview ? 'silhouette' : ''}" width="36" height="36" data-level="${level}" aria-label="${name}"></canvas>
       <h3 class="cyan">${name[0]}-RANK</h3><p class="small">Lv ${level}${ranks[i + 1] ? '–' + (ranks[i + 1][0] - 1) : '+'}</p>
-      <span class="head ${locked ? 'muted' : 'gold'}">${locked ? 'LOCKED' : 'OPEN'}</span></div>`;
-  }).join('')}</div><button class="btn" data-act="rank-toggle" aria-pressed="${preview}">${preview ? 'HIDE' : 'SHOW'} PREVIEW</button>` });
+      <span class="head ${locked ? 'muted' : 'gold'}">${gated ? 'GATED' : locked ? 'LOCKED' : 'OPEN'}</span></div>`;
+  }).join('')}</div><h3 class="amber">WHAT S-RANK TAKES</h3>${sRankHtml()}<button class="btn" data-act="rank-toggle" aria-pressed="${preview}">${preview ? 'HIDE' : 'SHOW'} PREVIEW</button>` });
   m.toggle = () => { preview = !preview; m.refresh(); };
-  m.draw = (ms, reduced) => m.el.querySelectorAll('canvas').forEach(c => X.drawHero(c, +c.dataset.level, false, reduced ? 0 : ms / 1000));
+  m.draw = (ms, reduced) => m.el.querySelectorAll('canvas').forEach(c => X.drawHero(c, +c.dataset.level, false, reduced ? 0 : ms / 1000, []));
 }
 function floorTeleport() {
   const m = openModal({ title: 'FLOOR TELEPORT', icon: 'tent', render: () => D.FLOORS.map(f =>
@@ -2270,13 +2827,15 @@ function sanctuaryPreview() {
 }
 
 /* ---------- day rollover ---------- */
+const seasonBanner = () => banner('NEW SEASON', 'Winter 2027, day one. Everyone starts at E-Rank.', { icon: 'crown', color: '#b366ff', sound: 'level', buzz: [60, 60, 200] });
 async function syncDay() {
+  if (E.checkSeason()) { applySettings(); render(true); await seasonBanner(); }
   const t = E.gameDay();
   if (t !== S().lastDay) { const ev = E.settle(t); render(true); await report(ev); }
   if (E.checkArmed()) {
     render();
     await banner('WINTER HARDCORE', 'Stakes are live', { color: '#ff6229', icon: 'skull', sound: 'curse', buzz: [80, 60, 160] });
-    await openModal({ title: 'HARDCORE STAKES', icon: 'skull', color: '#b3401c', render: () => `<p>Winter quarter has started. From tonight:</p><ul class="rows"><li>Unsaved day<b class="red">-25 HP, Cursed</b></li><li>Loose XP<b class="red">40% drops</b></li><li>Boss alive at its deadline<b class="red">-15 HP, -50 XP</b></li><li>HP reaches 0<b class="red">Hollowed, -1 level</b></li></ul><p>The fire needs 6 fuel now, and one class or real movement in the mix. Tap the fuel bar to see what pays. On a bad day, shrink the quests. They still count.</p><button class="btn primary big block" data-act="close">BEGIN WEEK 1</button>` }).done;
+    await openModal({ title: 'HARDCORE STAKES', icon: 'skull', color: '#b3401c', render: () => `<p>Winter quarter has started. From tonight:</p><ul class="rows"><li>Unsaved day<b class="red">-${D.PENALTY.missHp} HP, Cursed</b></li><li>Loose XP<b class="red">40% drops</b></li><li>Boss alive at its deadline<b class="red">-${D.PENALTY.bossHp} HP, -${D.PENALTY.bossXp} XP</b></li><li>Two late nights in a row<b class="red">-${D.CURFEW.missAgain} HP, streak gone</b></li><li>HP reaches 0<b class="red">Hollowed, -1 level</b></li></ul><p>The fire needs ${D.FUEL.target} fuel, today's trial, a real study block, and the workout on gym days. Habits alone won't light it.</p><p>You have ${plural(E.tokens(), 'Shrink Token')} and ${plural(E.shields(), 'Defer Shield')}. Keep them for days that are actually bad.</p><button class="btn primary big block" data-act="close">BEGIN WEEK 1</button>` }).done;
   }
 }
 async function report(ev) {
@@ -2291,6 +2850,7 @@ async function report(ev) {
     if (e.type === 'boss') return [d + `${esc(e.name)} struck`, [e.hp && `-${e.hp} HP`, e.xp && `-${e.xp} XP`].filter(Boolean).join('<br>'), 'red'];
     if (e.type === 'hollow') return [d + `HP hit 0. Now level ${e.level}.`, 'HOLLOW', 'red'];
     if (e.type === 'ward') return [d + 'Soul Ward absorbed the miss', 'SAFE', 'gold'];
+    if (e.type === 'forge') return [d + `${D.PASSES.forgeDays} clean days, zero shrinks. ${e.token ? 'The forge made you a Shrink Token.' : 'Tokens were already full, so it paid out instead.'}`, e.token ? '+1 TOKEN' : `+${e.xp} XP<br>+${e.gold} G`, 'violet'];
     return [d + 'Rest Shrine, no penalty', 'SAFE', 'green'];
   };
   const rows = []; let run = null;
@@ -2304,11 +2864,22 @@ async function report(ev) {
   const summary = `<ul class="rows">${rows.map(line).map(([a, b, c]) => `<li><span>${a}</span><b class="${c}">${b}</b></li>`).join('')}</ul>${next ? `<p>${next}</p>` : ''}`;
   if (has('miss')) {
     UI.tab = 'camp'; showTab(); render(); $('#main').scrollTop = 0;
-    await penaltyZone(`<p>Missed save: -25 HP / 40% loose XP dropped on the first miss.</p>${summary}`).done;
-  } else await openModal({ title: 'WHILE YOU WERE AWAY', icon: boss.length ? 'soul' : 'tent', render: () => `${summary}<button class="btn primary big block" data-act="close">CONTINUE</button>` }).done;
+    await penaltyZone(`<p>Missed save: -${D.PENALTY.missHp} HP / 40% loose XP dropped on the first miss.</p>${summary}`).done;
+  } else await openModal({ title: ev.every(e => e.type === 'forge') ? 'TOKEN FORGE' : 'WHILE YOU WERE AWAY', icon: boss.length ? 'soul' : has('forge') ? 'token' : 'tent', render: () => `${summary}<button class="btn primary big block" data-act="close">CONTINUE</button>` }).done;
 }
 
 /* ---------- settings ---------- */
+function calibrateModal() {
+  const names = { push: 'Push-ups in one set', pull: 'Pull-ups in one set', squat: 'Squats in one set' };
+  openModal({ title: 'CALIBRATION', icon: 'dumbbell', render: () => {
+    const h = H(), m = S().settings.maxes;
+    return `<p class="small muted">Tiers climb on their own. Use this when a trial is way too easy or way too hard, not when you just don't feel like it.</p>
+      <div class="section"><h3 class="amber">YOUR MAXES</h3>${Object.entries(names).map(([k, n]) => `<label class="f">${n}<input class="in" id="max-${k}" data-in="max" data-v="${k}" type="number" inputmode="numeric" min="0" max="999" value="${m[k]}"></label>`).join('')}
+      <button class="btn" id="tier-suggest" data-act="tier-suggest">SET TIERS FROM THESE</button></div>
+      <div class="section"><h3 class="amber">TRIAL TIERS</h3>${Object.entries(D.FAMILIES).map(([k, f]) => { const tier = h.familyTier[k] || 0;
+        return `<div class="row tier-row"><span class="grow">${f.label}<br><span class="small muted">Tier ${tier}, ${tierAmount(f, tier)}</span></span><button class="btn sq" id="tier-${k}-down" data-act="tier" data-v="${k}" data-n="-1" aria-label="${f.label} down a tier"${tier ? '' : ' aria-disabled="true"'}>-</button><button class="btn sq" id="tier-${k}-up" data-act="tier" data-v="${k}" data-n="1" aria-label="${f.label} up a tier">+</button></div>`; }).join('')}</div>`;
+  } });
+}
 const standalone = () => navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
 function installHtml() {
   if (standalone()) return '';
@@ -2387,6 +2958,12 @@ function settingsModal() {
     <div class="section"><h3 class="amber">DAILY RITUALS</h3>
       <button class="btn" data-act="pools">EDIT QUEST POOLS</button>
       <label class="f">BEDTIME TARGET<input type="time" class="in" data-in="bedtime" value="${s.bedtime}" required></label>${sw('ambient', 'Bedtime wind & embers', s.ambient)}</div>
+    <div class="section"><h3 class="amber">TRAINING DAYS</h3><p class="small muted">The days you lift at the SRC. The workout is required on these, and pull-up trials only roll here.</p>
+      <div class="week-days" role="group" aria-label="Gym days">${[1, 2, 3, 4, 5, 6, 0].map(d => `<button class="btn ${s.gymDays.includes(d) ? 'on' : ''}" id="gym-${d}" data-act="gym-day" data-v="${d}" aria-pressed="${s.gymDays.includes(d)}" aria-label="${DAYN[d]}">${DAYN[d][0]}</button>`).join('')}</div>
+      ${sw('ownsBands', 'I own resistance bands', s.ownsBands, 'Adds band trials to the pool.')}<button class="btn" data-act="calibrate">BASELINE CALIBRATION</button></div>
+    <div class="section"><h3 class="amber">SHADOW HOUR</h3><p class="small muted">Lights out at 12:00 AM, or 1:30 AM on Friday and Saturday. Last Run warning 30 minutes before.</p>
+      <label class="f">CURFEW CLOCK<select class="in" id="curfew-tz" data-in="tz">${D.CURFEW.zones.map(([v, n]) => `<option value="${v}"${s.curfewTz === v ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+      <p class="small muted">It reads ${clockLabel((E.curfew().m % 1440 + 1440) % 1440)} there right now. Quest days still turn over at 4 AM on this device's clock.</p></div>
     <div class="section"><h3 class="amber">TRAINING SANDBOX</h3><p class="small muted">Visual previews only. Your save is never touched.</p><button class="btn" data-act="sandbox" data-v="sanctuary">Preview Floor &amp; Sanctuary</button><div class="two">${[['dmg', 'TEST DAMAGE'], ['curse', 'CURSED'], ['hollow', 'HOLLOWED'], ['shield', 'SHIELD BREAK'], ['level', 'LEVEL UP'], ['boss', 'PREVIEW BOSS'], ['penalty', 'Preview Penalty Zone'], ['bed', 'Preview Bedtime'], ['hero', 'Preview Hero Ranks']].map(([v, n]) => `<button class="btn" data-act="sandbox" data-v="${v}">${n}</button>`).join('')}</div></div>
     <div class="section"><h3 class="amber">DAY COMPASS</h3>${sw('compassExpanded', 'Expand Day Compass', s.compassExpanded, 'Suggested windows never cost HP.')}
       ${weekendSettings()}</div>
@@ -2433,7 +3010,7 @@ function fake(over, ms = 5000) {
   fakeTimer = setTimeout(() => { UI.fake = null; render(); }, ms);
 }
 function sandbox(v) {
-  if (v === 'penalty') return penaltyZone('<p>Preview only. The real one costs 25 HP and drops 40% of loose XP as a Soul.</p>');
+  if (v === 'penalty') return penaltyZone(`<p>Preview only. The real one costs ${D.PENALTY.missHp} HP and drops 40% of loose XP as a Soul.</p>`);
   if (v === 'bed') return bedtime();
   if (v === 'hero') return heroPreview(true);
   if (v === 'sanctuary') return sanctuaryPreview();
@@ -2487,8 +3064,9 @@ const ACT = {
     }
     render(); toast('Weekend hours saved.');
   },
-  'weekend-rest': () => {
-    if (!E.toggleWeekendRest()) return;
+  'weekend-rest': el => {
+    if (E.today().saved) return nope(el, 'Campfire is lit. Today is settled.');
+    if (!E.toggleWeekendRest()) return E.restCostsShield() && !E.shields() ? nope(el, 'A second rest day costs a Defer Shield, and you are out.') : undefined;
     render(); if (E.today().weekendRest.on) praise('rest'); $('[data-act="weekend-rest"]').focus({ preventScroll: true });
   },
   'rest-checkin': () => {
@@ -2497,6 +3075,47 @@ const ACT = {
     banner('RESTING', 'Checked in. Recovery counts today.', { icon: 'tent', color: '#93ebac', sound: 'save', praise: 'rest' });
   },
   fuel: () => { sfx('open'); fuelModal(); },
+  curfew: () => { sfx('open'); curfewModal(); },
+  'curfew-log': el => {
+    const at = centre(el), r = E.logCurfew(el.dataset.v);
+    if (!r) return nope(el, 'That night is already closed.');
+    render(); refreshTop();
+    if (r.r === 'hit') { sfx('chime'); burst(at, ['#b366ff', '#e0bfff', '#2de2e6'], 18, 90); praise('curfew', { note: `${plural(r.streak, 'night')} in a row. +${Math.round((D.CURFEW.aura - 1) * 100)}% XP ${E.rested() ? 'today' : 'tomorrow'}.` }); return; }
+    if (r.hp) pain(at, r.hp, 0); else sfx('undo');
+    toast(r.again ? `Two late ones in a row${r.dropped ? ', so the streak is gone' : ''}. Pick a bedtime now, while you still believe it.` : 'Thanks for being straight about it. No aura this time. One late night is fine, just not two.', { ms: 6000 });
+    if (H().hollow && r.hp) banner('HOLLOWED', `The fire went out. Level ${H().level}.`, { color: '#e83b4a', icon: 'skull', sound: 'curse', buzz: [100, 60, 200] });
+  },
+  gaming: el => {
+    const g = E.gaming();
+    if (g.open) return toast(g.free ? 'Nothing owed today. Play.' : 'You trained today. Play all you want until Last Run.');
+    nope(el, g.gym ? "Log today's workout first. A run or climb works too. Studying never locks this." : "Clear today's trial first, or log any real movement. Studying never locks this.");
+  },
+  passes: () => { sfx('open'); passesModal(); },
+  waive: async el => {
+    if (!E.liftWaived()) {
+      if (!E.shields()) return nope(el, 'No Defer Shields left.');
+      if (await ask('SKIP THE WORKOUT?', `Spends 1 Defer Shield (${E.shields()} left). Today's workout counts as covered and the games unlock. It also counts as a slip toward S-Rank.`, 'SPEND IT', { icon: 'shield' }) !== 'yes') return;
+    }
+    if (!E.waiveWorkout()) return nope(el, 'Nothing to skip. You already moved today, or the day is closed.');
+    render(); sfx('defer'); toast(E.liftWaived() ? 'Workout covered. Actually rest.' : 'Shield back in your pocket.');
+  },
+  overdrive: el => {
+    const at = centre(el), ok = E.toggleOverdrive(trainWeek(), el.dataset.s);
+    if (ok === null) return nope(el, E.session(trainWeek(), el.dataset.s).done ? 'Session already cleared.' : 'Check off every set of it first.');
+    render(); sfx(ok ? 'crit' : 'undo');
+    if (ok) { burst(at, SPARK, 24, 120); buzz([30, 40, 60]); toast('Marked. It pays when you finish the session.'); }
+  },
+  recovery: el => {
+    if (!E.checkRecovery(trainWeek(), el.dataset.s, el.dataset.v)) return nope(el, 'Check in after your first set of it.');
+    sfx('tap'); render();
+  },
+  calibrate: () => { sfx('open'); calibrateModal(); },
+  tier: el => {
+    if (!E.calibrate(el.dataset.v, (H().familyTier[el.dataset.v] || 0) + +el.dataset.n)) return nope(el, 'That is as far as it goes.');
+    sfx('tap'); refreshTop(); render();
+  },
+  'tier-suggest': () => { for (const [k, tier] of Object.entries(E.suggestTiers())) E.calibrate(k, tier); sfx('chime'); refreshTop(); render(); toast('Push, leg and pull-up tiers now match your maxes.'); },
+  'gym-day': el => { const d = +el.dataset.v, days = S().settings.gymDays; E.setGymDays(days.includes(d) ? days.filter(x => x !== d) : [...days, d]); sfx('tap'); refreshTop(); render(); },
   guide: el => { sfx('open'); guideModal(el.dataset.s, el.dataset.e); },
   chest: () => { sfx('open'); chestModal(); },
   'chest-open': () => top().open(),
@@ -2547,20 +3166,31 @@ const ACT = {
   settings: () => { sfx('open'); settingsModal(); },
 
   phase: el => { UI.shut[el.dataset.v] = !UI.shut[el.dataset.v]; sfx('tap'); render(); },
-  'q-done': el => { const at = centre(el), q = E.today().quests.find(x => x.id === el.dataset.id), r = E.completeQuest(el.dataset.id); render(); if (r) reward(r, at, 'chime', D.questPraise(q)); },
+  'q-done': el => { const at = centre(el), q = E.today().quests.find(x => x.id === el.dataset.id), fam = q?.trial?.family, tier = H().familyTier[fam], r = E.completeQuest(el.dataset.id);
+    render(); if (!r) return;
+    reward(r, at, 'chime', D.questPraise(q));
+    const f = D.FAMILIES[fam], now = H().familyTier[fam];
+    if (f && now > tier) toast(`${img('dumbbell', 16)}${f.label} tier ${now}. From here it's ${tierAmount(f, now)}.`, { ms: 5000 }); },
   'q-undo': el => { if (E.undoQuest(el.dataset.id)) { sfx('undo'); render(); } },
-  'q-shrink': el => { E.shrinkQuest(el.dataset.id); sfx('tap'); render(); },
+  'q-shrink': el => {
+    const q = E.shrinkQuest(el.dataset.id); if (!q) return;
+    if (q.fail) return nope(el, `No Shrink Tokens left. ${D.PASSES.forgeDays} saved days without one forges the next.`);
+    sfx('tap'); render(); toast(`${img('token', 16)}${q.shrunk ? 'Shrunk' : 'Back to full size'}. ${plural(E.tokens(), 'token')} left.`);
+  },
   'q-defer': async el => {
     const id = el.dataset.id, at = centre(el);
-    if (!E.shields()) {
-      const q = E.today().quests.find(x => x.id === id), hard = E.hardcore();
-      const v = await ask('NO SHIELDS LEFT', hard ? 'Deferring now is a Shield Break: -15 HP, -20 XP, and tomorrow\'s flame multiplier drops to 1.0x.' : 'In hardcore this would cost 15 HP, 20 XP and tomorrow\'s multiplier. Safe mode takes nothing.', 'BREAK THE SHIELD', { danger: true, icon: 'shieldBroken', alt: q && !q.shrunk ? 'SHRINK IT INSTEAD' : '' });
+    const q = E.today().quests.find(x => x.id === id), hard = E.hardcore();
+    if (q?.trial) {
+      if (!E.shields()) return nope(el, 'No Defer Shields left. Do it, or shrink it.');
+      if (await ask('COVER THIS TRIAL?', `Spends 1 Defer Shield (${E.shields()} left). The gate counts it, your tier stays put, and it pays no XP.`, 'SPEND IT', { icon: 'shield' }) !== 'yes') return;
+    } else if (!E.shields()) {
+      const v = await ask('NO SHIELDS LEFT', hard ? `Deferring now is a Shield Break: -${D.PENALTY.shieldHp} HP, -${D.PENALTY.shieldXp} XP, and tomorrow's flame multiplier drops to 1.0x.` : `In hardcore this would cost ${D.PENALTY.shieldHp} HP, ${D.PENALTY.shieldXp} XP and tomorrow's multiplier. Safe mode takes nothing.`, 'BREAK THE SHIELD', { danger: true, icon: 'shieldBroken', alt: q && !q.shrunk && E.tokens() ? 'SHRINK IT INSTEAD' : '' });
       if (v === 'alt') { E.shrinkQuest(id); render(); return; }
       if (v !== 'yes') return;
     }
-    const r = E.deferQuest(id); if (!r) return;
+    const r = E.deferQuest(id); if (!r || r.fail) return;
     render();
-    if (!r.broke) { sfx('defer'); buzz(25); float(at, 'DEFERRED', 'gold'); toast(`${img('shield', 16)}Moved to tomorrow. ${plural(E.shields(), 'Shield')} left.`); return; }
+    if (!r.broke) { sfx('defer'); buzz(25); float(at, r.trial ? 'COVERED' : 'DEFERRED', 'gold'); toast(`${img('shield', 16)}${r.trial ? 'Covered' : 'Moved to tomorrow'}. ${plural(E.shields(), 'Shield')} left.`); return; }
     pain(at, r.hp, r.xp, 'shield');
     banner('SHIELD BROKEN', r.safe ? 'Safe mode: no damage taken' : [r.hp && `-${r.hp} HP`, r.xp && `-${r.xp} XP`, '1.0x tomorrow'].filter(Boolean).join(', '), { color: '#7fb5ff', icon: 'shieldBroken' });
     if (r.hollow) banner('HOLLOWED', `The fire went out. Level ${H().level}.`, { color: '#e83b4a', icon: 'skull', sound: 'curse', buzz: [100, 60, 200] });
@@ -2585,7 +3215,7 @@ const ACT = {
     if (E.today().learn[id].done) { if (E.undoLearn(id)) { sfx('undo'); render(); } else nope(el, 'Already banked by the campfire.'); return; }
     const r = E.completeLearn(id); render(); reward(r, at, r.living ? 'living' : 'chime', r.all ? '' : r.living ? 'living' : 'study');
     if (r.all) banner('ALL FOUR CLASSES', 'Guaranteed critical hit', { icon: 'crown', color: '#2de2e6', praise: 'crit' });
-    if (r.discipline) banner('DISCIPLINE FULL', `${r.a.heal ? `+${r.a.heal} HP, ` : ''}+30 gold`, { icon: 'potion', color: '#b366ff', sound: 'living' });
+    if (r.discipline) banner('DISCIPLINE FULL', `${r.a.heal ? `+${r.a.heal} HP, ` : ''}+${D.REWARD.discipline.gold} gold`, { icon: 'potion', color: '#b366ff', sound: 'living' });
   },
 
   't-len': el => { UI.mins = el.dataset.v === 'custom' ? 'custom' : +el.dataset.v; sfx('tap'); render(); },
@@ -2596,7 +3226,7 @@ const ACT = {
   quarter: async el => {
     const q = E.quarterStats(), r = E.claimQuarter(); if (!r) return;
     burst(centre(el), SPARK, 50, 200); win(4); render(); await banner('QUARTER CLEAR', `+${r.xp} XP, +${r.gold} gold`, { icon: 'chestOpen', sound: 'bossDown', buzz: [60, 60, 200] });
-    openModal({ title: 'WINTER 2027', icon: 'chestOpen', color: '#b07a1e', render: () => `<ul class="rows">${[['Days saved', q.saved], ['Days missed', q.missed], ['Quests done', q.quests], ['Classes logged', q.learn], ['Workouts', q.workouts], ['Bosses slain', q.bosses], ['XP earned', q.xp], ['Best push-ups', q.push], ['Best pull-ups', q.pull]].map(([a, b]) => `<li><span>${a}</span><b class="gold">${b}</b></li>`).join('')}</ul><button class="btn primary big block" data-act="close">SPRING AWAITS</button>` });
+    openModal({ title: 'WINTER 2027', icon: 'chestOpen', color: '#b07a1e', render: () => `<ul class="rows">${[['Days saved', q.saved], ['Days missed', q.missed], ['Quests done', q.quests], ['Classes logged', q.learn], ['Workouts', q.workouts], ['Trials cleared', q.trials], ['Overdrives cleared', q.overdrives], ['Red Gates beaten', q.redGates], ['Bosses slain', q.kills], ['XP earned', q.xp], ['Best push-ups', q.push], ['Best pull-ups', q.pull]].map(([a, b]) => `<li><span>${a}</span><b class="gold">${b}</b></li>`).join('')}</ul><button class="btn primary big block" data-act="close">SPRING AWAITS</button>` });
   },
 
   week: el => { UI.week = +el.dataset.v; UI.exercise = ''; sfx('tab'); render(); },
@@ -2644,6 +3274,7 @@ const ACT = {
     if (!r) return nope(el, 'Check off every exercise and add reps for each weight.');
     render(); reward(r, at);
     banner('SESSION CLEAR', `CRIT +${r.a.xp} XP / ${r.a.dmg} DMG / +${r.a.gold} G`, { icon: 'dumbbell', color: '#4ce062', praise: 'workout' });
+    if (r.overdrive) banner('OVERDRIVE CLEARED', `+${r.overdrive.a.xp} XP / ${r.overdrive.a.dmg} DMG / +${r.overdrive.a.gold} G`, { icon: 'skull', color: '#ffae33', praise: 'overdrive' });
     if (r.records.length) banner('NEW PR', r.records.join(' / '), { icon: 'crown', sound: 'level', praise: 'pr' });
   },
   repeat: el => { if (E.repeatSession(trainWeek(), el.dataset.s)) { sfx('open'); render(); } else nope(el, 'Cleared today. Repeat it from tomorrow.'); },
@@ -2671,14 +3302,14 @@ const ACT = {
 
   buy: el => {
     const at = centre(el), r = E.buy(el.dataset.v); if (!r) return;
-    if (r.fail) { nope(el, { 'NEED GOLD': 'Not enough gold yet.', 'HP FULL': 'HP is already full.', 'MAX 2 EXTRA': 'You can hold 2 extra Shields at most.', 'MAX 3': 'You can hold 3 Wards at most.', HOLLOWED: 'Tonics do nothing while Hollowed. Finish the trial.' }[r.fail]); return; }
+    if (r.fail) { nope(el, /^RESTOCK/.test(r.fail) ? `Next shield in stock in ${r.fail.slice(8).toLowerCase()}.` : /^FEAT/.test(r.fail) ? 'Not for sale. Earn it.' : { 'NEED GOLD': 'Not enough gold yet.', 'HP FULL': 'HP is already full.', 'MAX 3': 'You can hold 3 at most.', HOLLOWED: 'Tonics do nothing while Hollowed. Finish the trial.' }[r.fail]); return; }
     render(); sfx(r.equip ? 'living' : 'coin'); buzz(25); burst(at, SPARK, 18, 90);
     if (r.heal) float(at, `+${r.heal} HP`, 'green'); else if (!r.equip) float(at, `-${r.it.cost} G`, 'gold');
   },
   logs: () => { UI.logs += 14; sfx('tap'); render(); },
 
   stakes: el => { S().settings.stakes = el.dataset.v; E.save(); sfx('tap'); render(); refreshTop(); },
-  setting: el => { const k = el.dataset.v, s = S().settings; if (k === 'sound') s.muted = !s.muted; else s[k] = !s[k]; E.save(); applySettings(); sfx('tap'); if (k === 'haptics') buzz(30); if (k === 'compassExpanded') render(); else renderHud(); refreshTop(); },
+  setting: el => { const k = el.dataset.v, s = S().settings; if (k === 'sound') s.muted = !s.muted; else s[k] = !s[k]; E.save(); applySettings(); sfx('tap'); if (k === 'haptics') buzz(30); if (k === 'compassExpanded' || k === 'ownsBands') render(); else renderHud(); refreshTop(); },
   sandbox: el => sandbox(el.dataset.v),
   bp: el => { const m = top(); if (el.dataset.n) { sfx('tab'); m.step(+el.dataset.n); } else m.act(el.dataset.v); },
   restore: () => { E.restoreQuests(); sfx('chime'); toast('Default quests are back from tomorrow.'); },
@@ -2693,7 +3324,7 @@ const ACT = {
     const r = E.importJSON(text); if (r.error) { nope(el, r.error); return; }
     cloud?.disconnect();
     while (top()) top().close();
-    applySettings(); render(); sfx('level'); toast('Save restored.'); syncDay();
+    applySettings(); render(); sfx('level'); toast(r.wiped ? 'Restored. That backup was from before Jan 4, so its progress was reset for the new season.' : 'Save restored.', { ms: r.wiped ? 7000 : 3200 }); syncDay();
   },
   reset: async () => {
     if (!await ask('RESET SAVE?', 'Local progress will be erased and cloud sync disconnected. The Gist is not erased.', 'CONTINUE', { danger: true, icon: 'skull' })) return;
@@ -2727,6 +3358,8 @@ const IN = {
   topic: el => E.setLearnText(el.dataset.v, 'topic', el.value),
   note: el => E.setLearnText(el.dataset.v, 'note', el.value),
   custom: el => { UI.custom = el.value; },
+  max: el => { if (el.value !== '' && !E.setMax(el.dataset.v, +el.value)) nope(el, 'Whole reps, 0 to 999.'); },
+  tz: el => { S().settings.curfewTz = el.value; E.save(); sfx('tap'); render(); refreshTop(); },
   find: el => { UI.find = el.value; $('#notes').innerHTML = notesHtml(); },
   tile: el => {
     const t = tile(+el.dataset.v), f = el.dataset.f;
@@ -2750,7 +3383,9 @@ document.addEventListener('keydown', e => {
 
 /* ---------- clocks and the frame loop ---------- */
 function tick() {
-  updateDusk();
+  const minute = Math.floor(Date.now() / 6e4);
+  if (UI.hudMinute !== minute) { UI.hudMinute = minute; keepFocus($('#hud'), renderHud); } else updateDusk();
+  checkCurfew();
   if (UI.tab === 'camp' && UI.compassMinute % 60 !== new Date().getMinutes()) $('#compass').innerHTML = compassHtml();
   const t = S().timer;
   if (t) {
@@ -2790,8 +3425,8 @@ function frame(ms) {
   if (UI.tab === 'stats' && shelfActor.canvas.isConnected) shelfActor.draw(t, q);
   if (UI.preview) UI.preview.draw(t, q);
   const h = view();
-  X.drawHero(avatar, h.level, h.cursed, q ? 0 : t);
-  if (UI.tab === 'stats') X.drawHero($('#character'), h.level, h.cursed, q ? 0 : t);
+  X.drawHero(avatar, UI.heroLevel, h.cursed, q ? 0 : t);
+  if (UI.tab === 'stats') X.drawHero($('#character'), UI.heroLevel, h.cursed, q ? 0 : t);
   top()?.draw?.(ms, q);
   if (!q) drawDust(t, dt); else dctx.clearRect(0, 0, dust.width, dust.height);
 }
@@ -2799,7 +3434,7 @@ function frame(ms) {
 /* ---------- boot ---------- */
 async function intro() {
   if (S().flags.intro) return;
-  await openModal({ title: 'QUEST LOG 2027', icon: 'camp', color: '#b05a1a', render: () => `<ul class="rows" style="text-align:left"><li><span>Finish quests, classes and workouts. The XP stays <span class="amber">loose</span>.</span></li><li><span>Light the campfire to bank it and close the day. After midnight still counts until 4 AM.</span></li><li><span>${E.hardcore() ? 'Penalties are live: an unsaved day costs 25 HP.' : 'Penalties stay off until Jan 4. Test everything.'}</span></li><li><span>Winter class days are set. Adjust them in Settings.</span></li></ul><button class="btn primary big block" data-act="close">ENTER CAMP</button>` }).done;
+  await openModal({ title: 'QUEST LOG 2027', icon: 'camp', color: '#b05a1a', render: () => `<ul class="rows" style="text-align:left"><li><span>Finish quests, classes and workouts. The XP stays <span class="amber">loose</span>.</span></li><li><span>Light the campfire to bank it and close the day. That takes a study block, today's trial, and the workout on gym days. The day turns over at 4 AM.</span></li><li><span>${E.hardcore() ? `Penalties are live: an unsaved day costs ${D.PENALTY.missHp} HP.` : 'Penalties stay off until Jan 4, and all progress resets that night. So break things.'}</span></li><li><span>Set your gym days and class times in Settings.</span></li></ul><button class="btn primary big block" data-act="close">ENTER CAMP</button>` }).done;
   E.finishIntro();
 }
 function serviceWorker() {
@@ -2812,6 +3447,7 @@ function serviceWorker() {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
   }).catch(() => { /* the app still works online */ });
 }
+function localRaw() { try { return localStorage.getItem(E.KEY) || ''; } catch (e) { return ''; } }
 async function boot() {
   document.body.style.backgroundImage = `url(${X.texture('brick')})`;
   document.documentElement.style.setProperty('--tx', `url(${X.texture('panel')})`);
@@ -2828,7 +3464,9 @@ async function boot() {
       if (S().lastDay !== E.gameDay()) syncDay();
     }
   });
+  const before = localRaw();
   E.load(E.gameDay());
+  const wiped = before && !before.includes(D.SEASON.id) && S().seasonWipeId === D.SEASON.id;
   if (!E.memoryOnly) cloud = window.QuestSync.create(E, localStorage, syncStatus);
   const pull = cloud?.pull();
   if (pull && E.gameDay() !== S().lastDay) await pull;
@@ -2862,6 +3500,7 @@ async function boot() {
   if (S().timer && S().timer.running) wake(true);
   serviceWorker();
   await intro();
+  if (wiped) await seasonBanner();
   await report(ev);
   await syncDay();
 }
